@@ -61,3 +61,14 @@ describe('buffer store', () => {
     expect(fetches).toBe(0)
   })
 })
+
+it('replaces active pins so old variants can be evicted', async () => {
+  const store = new BufferStore({decodeAudioData: async () => fakeBuffer(100)}, async () => new ArrayBuffer(1), 1000)
+  await store.loadSet('active', [{sha256:'a',url:''}], 400)
+  await store.load({sha256:'b',url:''})
+  store.addToPin('active','b')
+  store.setPin('active',['b'])
+  await store.load({sha256:'c',url:''})
+  expect(store.has('a')).toBe(false)
+  expect(store.has('b')).toBe(true)
+})

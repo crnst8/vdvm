@@ -1,8 +1,10 @@
+import { setDraftFlush } from './data/draftFlush'
+import { useKeyboardInset } from './ui/hooks'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { KitManifest, Pattern, Sample } from './contract/types'
 import { platform } from '@platform'
 import { chosenSample } from './audio/transport'
-import { Catalog, kitsOf, neighbourMachine, preferredKit, shortKitLabels } from './data/catalog'
+import { Catalog, kitsOf, neighbourMachine, preferredKit, kitChoices } from './data/catalog'
 import { newId } from './data/patterns'
 import { makeBackup, parseBackup, patternsToImport } from './data/backup'
 import {
@@ -124,13 +126,15 @@ export function App() {
   const [offlineSaving, setOfflineSaving] = useState<{ done: number; total: number } | null>(null)
   const [offlineError, setOfflineError] = useState<string | null>(null)
   const [budget, setBudget] = useState<number | null>(null)
+  useKeyboardInset()
+  const tablet = useMedia('(min-width: 700px) and (max-width: 999.98px) and (min-height: 900px)')
   const narrow = useMedia(NARROW_QUERY)
   const desktop = useMedia(DESKTOP_QUERY)
   const [mixer, setMixer] = useState<MixerMode | null>(null)
   const lastMixer = useRef<MixerMode>('drums')
   const [exporting, setExporting] = useState(false)
   const [tileCapacity, setTileCapacity] = useState(5)
-  const visibleTiles = desktop ? tileCapacity : Math.min(narrow ? 3 : 5, tileCapacity)
+  const visibleTiles = desktop ? tileCapacity : Math.min(tablet ? 8 : narrow ? 3 : 5, tileCapacity)
   const bootStarted = useRef(false)
 
   const patternRef = useRef<PatternState | null>(null)
@@ -161,6 +165,8 @@ export function App() {
       setLibraryOpen(true)
       return
     }
+    const draftPromise = loadDraft().catch(e => { setStorageError((e as Error).message); return null })
+    const patternsPromise = listPatterns().catch(e => { setStorageError((e as Error).message); return [] })
     let cat: Catalog
     try {
       cat = await Catalog.load(base, catalogIO)
@@ -171,13 +177,8 @@ export function App() {
     setCatalog(cat)
     // Stored favourites and recents follow catalog identity merges.
     void prefs.loaded.then(() => prefs.resolve((id) => cat.machine(id)?.id ?? id, (id) => cat.kitEntry(id)?.id ?? id))
-    let draft = null
-    try {
-      draft = await loadDraft()
-      setPatterns(await listPatterns())
-    } catch (e) {
-      setStorageError((e as Error).message)
-    }
+    const [draft, storedPatterns] = await Promise.all([draftPromise, patternsPromise])
+    setPatterns(storedPatterns)
     if (missing && draft) {
       // Keep the saved pattern exactly as it is until its library is located or another kit is chosen.
       dispatch({ type: 'replace', state: fromPattern(draft.pattern, draft.saved) })
@@ -220,6 +221,7 @@ export function App() {
   // ---- autosave draft ----------------------------------------------------------
   /** Draft write still waiting for the debounce; flushed at once when the page is hidden. */
   const pendingDraft = useRef<(() => void) | null>(null)
+  useEffect(() => { setDraftFlush(() => pendingDraft.current?.()); return () => setDraftFlush(null) }, [])
   useEffect(() => {
     if (!pattern) return
     const write = () => {
@@ -268,12 +270,17 @@ export function App() {
       transport.setPageHidden(hidden)
     }
     const onHide = () => pendingDraft.current?.()
+    const onFocusOut = (e: FocusEvent) => {
+      if (isTextTarget(e.target)) requestAnimationFrame(() => { if (!isTextTarget(document.activeElement)) window.scrollTo(0, 0) })
+    }
+    document.addEventListener('focusout', onFocusOut)
     const unlock = () => transport.unlock()
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('pagehide', onHide)
     document.addEventListener('pointerdown', unlock, { capture: true })
     document.addEventListener('keydown', unlock, { capture: true })
     return () => {
+      document.removeEventListener('focusout', onFocusOut)
       document.removeEventListener('visibilitychange', onVis)
       window.removeEventListener('pagehide', onHide)
       document.removeEventListener('pointerdown', unlock, { capture: true })
@@ -367,9 +374,12 @@ export function App() {
   }, [visibleTiles, kit])
 
   /** Latest requested kit; older requests that finish later are dropped. */
+  const stepTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(stepTimer.current), [])
   const latestKitRequest = useRef<string | null>(null)
 
   const switchKit = async (kitId: string, then?: (k: KitManifest) => PatternState, from: Catalog | null = catalog) => {
+    window.clearTimeout(stepTimer.current)
     const catalog = from
     if (!catalog) return false
     latestKitRequest.current = kitId
@@ -609,17 +619,31 @@ export function App() {
     return () => window.clearTimeout(t)
   }, [undo])
 
-  const chooseSample = async (s: Sample, slotId = selectedSlot?.id) => {
+  const [pendingSound, setPendingSound] = useState<{slotId: string; sampleId: string} | null>(null)
+  const soundRequest = useRef(new Map<string, string>())
+  const chooseSample = async (s: Sample, slotId = selectedSlot?.id, dir: -1 | 1 = 1) => {
     if (!slotId) return
+    const requestKit = kit?.id
+    soundRequest.current.set(slotId, s.id)
+    setPendingSound({slotId, sampleId: s.id})
     try {
       await transport.prepareSample(s)
+      if (soundRequest.current.get(slotId) !== s.id || transport.activeKit?.id !== requestKit) return
+      dispatch({ type: 'setSample', slotId, sampleId: s.id })
+      requestAnimationFrame(() => transport.audition(slotId))
+      if (!(navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData) {
+        const slot = kit?.slots.find(x => x.id === slotId)
+        if (slot) {
+          const nextId = slot.sampleIds[(slot.sampleIds.indexOf(s.id) + dir + slot.sampleIds.length) % slot.sampleIds.length]
+          const next = kit?.samples.find(x => x.id === nextId)
+          if (next) transport.preloadSample?.(next)
+        }
+      }
     } catch (e) {
-      transport.reportError(`Could not load that sound: ${(e as Error).message}`)
-      return
+      if (soundRequest.current.get(slotId) === s.id) transport.reportError(`Could not load that sound: ${(e as Error).message}`)
+    } finally {
+      if (soundRequest.current.get(slotId) === s.id) setPendingSound(cur => cur?.slotId === slotId && cur.sampleId === s.id ? null : cur)
     }
-    dispatch({ type: 'setSample', slotId, sampleId: s.id })
-    // Audition after the reducer update reaches the transport.
-    requestAnimationFrame(() => transport.audition(slotId))
   }
 
   // ---- offline -------------------------------------------------------------------
@@ -676,11 +700,11 @@ export function App() {
           ? { phase: 'fetch', fraction: 0 }
           : null
 
-  function openMachineDetails(machineId: string) {
+  const openMachineDetails = useCallback((machineId: string) => {
     setDetailsMachineId(machineId)
     setDetailsTrail([])
     setMachineOpen(true)
-  }
+  }, [])
 
   // ---- machine arrows and kit keys --------------------------------------------------
   // Step from the machine most recently asked for, so repeated presses keep moving while one loads.
@@ -701,17 +725,39 @@ export function App() {
     const from = (fromKit && catalog.kitEntry(fromKit)?.machineId) ?? kit?.machineId
     const target = from ? neighbourMachine(catalog.index, from, dir, arrowFilter) : null
     const k = target ? preferredKit(catalog.index, target.id, userPrefs.recents) : null
-    if (k) void switchKit(k.id)
+    if (k) {
+      latestKitRequest.current = k.id
+      setKitRequest(k.id)
+      window.clearTimeout(stepTimer.current)
+      stepTimer.current = window.setTimeout(() => void switchKit(k.id), 180)
+    }
   }
   // Kit keys under the logo: the shown machine's kits (follows the pending request while loading).
   const keysMachine = cursorMachineId ? (catalog?.machine(cursorMachineId) ?? null) : null
   const machineKits = useMemo(() => {
     if (!catalog || !keysMachine) return []
     const kits = kitsOf(catalog.index, keysMachine.id)
-    const labels = shortKitLabels(keysMachine, kits)
-    return kits.map((k) => ({ id: k.id, label: labels.get(k.id) ?? k.label, full: k.label }))
+    return kitChoices(keysMachine, kits)
   }, [catalog, keysMachine])
 
+  useEffect(() => {
+    if (!catalog || !snap.kitId || !navigator.onLine || (navigator as Navigator & { connection?: {saveData?: boolean} }).connection?.saveData) return
+    const timer = window.setTimeout(() => {
+      if (latestKitRequest.current) return
+      const mid = catalog.kitEntry(snap.kitId!)?.machineId
+      if (!mid) return
+      for (const dir of [-1, 1] as const) {
+        const neighbour = neighbourMachine(catalog.index, mid, dir, arrowFilter)
+        const entry = neighbour && preferredKit(catalog.index, neighbour.id, userPrefs.recents)
+        if (entry) void catalog.loadKit(entry.id).catch(() => {})
+      }
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [catalog, snap.kitId, userPrefs.arrowScope, userPrefs.recents, favourites])
+  const switchKitRef = useRef(switchKit)
+  switchKitRef.current = switchKit
+  const selectLibraryKit = useCallback((id: string) => void switchKitRef.current(id), [])
+  const resolve = useCallback((rel: string) => catalog?.url(rel) ?? rel, [catalog])
   // ---- keyboard ----------------------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -741,7 +787,14 @@ export function App() {
         if (r.bpm !== null) dispatch({ type: 'setBpm', bpm: r.bpm })
       } else if ((e.key === 'f' || e.key === 'F') && kit) {
         e.preventDefault()
-        prefs.toggleFavourite(kit.machineId)
+        prefs.toggleFavourite((keysMachine ?? catalog?.machine(kit.machineId))!.id)
+      } else if ((e.key === 'k' || e.key === 'K') && machineKits.length > 1) {
+        e.preventDefault()
+        setKitsOpen(true)
+      } else if ((e.key === '{' || e.key === '}') && machineKits.length > 1) {
+        e.preventDefault()
+        const at = machineKits.findIndex(k => k.id === cursorKitId)
+        void switchKit(machineKits[(at + (e.key === '{' ? -1 : 1) + machineKits.length) % machineKits.length].id)
       } else if (e.key === '[' || e.key === ']') {
         e.preventDefault()
         stepMachine(e.key === '[' ? -1 : 1)
@@ -761,10 +814,11 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // openVolume only reads refs and stable setters besides kit/selectedSlot.
-  }, [page, desktop, mixer, toggleStep, selectedSlot, kit, catalog, userPrefs])
+  }, [page, desktop, mixer, toggleStep, selectedSlot, kit, catalog, userPrefs, machineKits, keysMachine, cursorKitId])
 
   // ---- status line -----------------------------------------------------------------
   const machine = kit && catalog ? catalog.machine(kit.machineId) ?? null : null
+  const displayMachine = keysMachine ?? machine
 
   // Lock-screen / media-key controls name the pattern and machine.
   const nowPlaying = pattern && kit ? `${pattern.name}\n${machine ? `${machine.manufacturer} ${machine.model}` : ''}\n${kit.label}` : null
@@ -799,7 +853,7 @@ export function App() {
     status = 'Loading catalog'
     statusKind = 'loading'
   } else if (snap.audio !== 'running' && snap.kitStatus === 'ready') {
-    status = 'Ready. Tap any key to switch on audio.'
+    status = 'Tap a key to start audio'
   }
 
   const circuit: CircuitProps | undefined = (() => {
@@ -888,7 +942,7 @@ export function App() {
         desktop={desktop}
         onLibrary={() => setLibraryOpen(true)}
         onAbout={() => setAboutOpen(true)}
-        resolve={(rel) => catalog?.url(rel) ?? rel}
+        resolve={resolve}
         prevLabel={prevMachine?.displayName ?? null}
         nextLabel={nextMachine?.displayName ?? null}
         onPrev={() => stepMachine(-1)}
@@ -903,10 +957,10 @@ export function App() {
         functionKeys={<>{gainKey}{patternKey()}{pitchKey}{echoKey}</>}
         onSearch={() => setSearchOpen(true)}
         circuit={circuit}
-        favourite={!!machine && favourites.has(machine.id)}
-        onToggleFavourite={() => machine && prefs.toggleFavourite(machine.id)}
-        machine={machine}
-        logoUrl={machine?.logo && catalog ? catalog.url(machine.logo.url) : null}
+        favourite={!!displayMachine && favourites.has(displayMachine.id)}
+        onToggleFavourite={() => displayMachine && prefs.toggleFavourite(displayMachine.id)}
+        machine={displayMachine}
+        logoUrl={displayMachine?.logo && catalog ? catalog.url(displayMachine.logo.url) : null}
         status={status}
         statusKind={statusKind}
         onRetry={retry}
@@ -1002,7 +1056,7 @@ export function App() {
           catalog
             ? {
                 index: catalog.index,
-                resolve: (rel) => catalog.url(rel),
+                resolve,
                 activeKitId: kit?.id ?? null,
                 loadingKitId,
                 progress: snap.progress,
@@ -1011,7 +1065,7 @@ export function App() {
                 savedKitIds,
                 arrowScope: userPrefs.arrowScope,
                 onArrowScope: prefs.setArrowScope,
-                onSelectKit: (id) => void switchKit(id),
+                onSelectKit: selectLibraryKit,
                 onToggleFavourite: prefs.toggleFavourite,
                 onDetails: openMachineDetails,
                 initialQuery: machineQuery.text,
@@ -1044,9 +1098,9 @@ export function App() {
                 kit,
                 tracks: pattern.tracks,
                 selectedSlotId: selectedSlot?.id ?? null,
-                isReady: (s) => transport.isSampleReady(s),
+                pending: pendingSound,
                 onSelectSlot: selectSlot,
-                onChooseSample: (slotId, s) => void chooseSample(s, slotId),
+                onChooseSample: (slotId, s, dir) => void chooseSample(s, slotId, dir),
                 onVolume: (slotId) => {
                   setLibraryOpen(false)
                   openVolume(slotId, null)
@@ -1110,6 +1164,12 @@ export function App() {
           const id = volume?.slotId
           if (id) requestAnimationFrame(() => transport.audition(id, step))
         }}
+        onEditSound={volume && (kit?.slots.find(s => s.id === volume.slotId)?.sampleIds.length ?? 0) > 1 ? () => {
+          setSelectedSlotId(volume.slotId)
+          setVolume(null)
+          prefs.setLibraryTab('sounds')
+          setLibraryOpen(true)
+        } : null}
         onEditPitch={editPitchFromVolume}
       />
       {pattern && (
@@ -1157,7 +1217,7 @@ export function App() {
       <MachineSheet
         open={machineOpen}
         onClose={() => setMachineOpen(false)}
-        machine={(detailsMachineId && catalog?.machine(detailsMachineId)) || machine}
+        machine={(detailsMachineId && catalog?.machine(detailsMachineId)) || displayMachine}
         index={catalog?.index ?? null}
         resolve={(rel) => catalog!.url(rel)}
         activeKitId={kit?.id ?? null}

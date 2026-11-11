@@ -38,16 +38,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url)
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return
   if (req.mode === 'navigate') {
-    // Network first so updates arrive; cached shell when offline.
+    // Serve the installed shell immediately; registration checks for updates.
     event.respondWith(
-      fetch(req)
-        .catch(() => caches.open(SHELL).then((c) => c.match(SHELL_URL)))
+      caches.open(SHELL).then(c => c.match(SHELL_URL)).then(hit => hit || fetch(req))
         .then(unredirect)
         .then((r) => r || Response.error()),
     )
     return
   }
+  // Immutable shell assets do not vary by Origin; preview servers add Vary: Origin.
   if (url.pathname.startsWith(`${scope.pathname}assets/`) || ROOT_FILES.has(url.pathname)) {
-    event.respondWith(caches.open(SHELL).then((c) => c.match(req).then((hit) => unredirect(hit) || fetch(req))))
+    event.respondWith(caches.open(SHELL).then((c) => c.match(req, { ignoreVary: true }).then((hit) => unredirect(hit) || fetch(req))))
   }
 })

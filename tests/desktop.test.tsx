@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+vi.mock('../src/ui/useArtwork', () => ({ useArtwork: () => null }))
+import { MachineCard } from '../src/ui/library/MachineCard'
+import { KitKeys } from '../src/ui/KitSheet'
+import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StepBank } from '../src/ui/StepBank'
 import { DesktopMixer } from '../src/ui/DesktopMixer'
@@ -125,4 +128,20 @@ describe('sheets', () => {
     expect(html).toContain('TAP')
     expect(html).not.toMatch(/<p[ >]/)
   })
+})
+
+it('groups unsorted kits and opens the active group', () => {
+  const kits = [{id:'main',label:'Main',full:'Main kit',group:'main' as const,meta:''},{id:'other',label:'Unsorted 1',full:'Other kit',group:'unsorted' as const,meta:'8 hits'}]
+  const props = {label:'Kits',kits,activeKitId:'main',loadingKitId:null,progress:{done:0,total:0},onSelectKit:()=>{}}
+  expect(renderToStaticMarkup(<KitKeys {...props}/>)).not.toContain('Other kit, 8 hits')
+  expect(renderToStaticMarkup(<KitKeys {...props} activeKitId="other"/>)).toContain('Other kit, 8 hits')
+})
+
+it('renders expanded kits beneath a library machine card', () => {
+  const machine = {id:'m',displayName:'Maker Model',manufacturer:'Maker',model:'Model',aliases:[],kind:'drum-machine' as const,identityStatus:'provisional' as const,history:null,logo:null,photo:null}
+  const kits = ['a','b'].map(id => ({id,machineId:'m',label:id,revision:'0123456789abcdef',url:'catalog/'+id+'.json'}))
+  const html = renderToStaticMarkup(<MachineCard machine={machine} kits={kits} kitChoices={kits.map(k=>({id:k.id,label:k.label,full:k.label,group:'main' as const,meta:''}))} expanded activeKitId="a" loadingKitId={null} progress={{done:0,total:0}} favourite={false} savedOffline={false} preferredKitId="a" showLogo resolve={x=>x} onSelectKit={()=>{}} onToggleFavourite={()=>{}} onDetails={()=>{}} />)
+  expect(html).toContain('mcard__kits')
+  expect(html.match(/role="radio"/g)).toHaveLength(2)
+  expect(html).toContain('aria-expanded="true"')
 })

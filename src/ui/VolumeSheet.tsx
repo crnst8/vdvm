@@ -28,6 +28,7 @@ export function VolumeSheet(props: {
   onToggleStep: (step: number) => void
   onReset: () => void
   onAudition: (step: number | null) => void
+  onEditSound?: (() => void) | null
   onEditPitch: () => void
 }) {
   const { slot, track } = props
@@ -97,6 +98,7 @@ export function VolumeSheet(props: {
           <button type="button" onClick={props.onReset} disabled={!changed}>
             Reset drum and steps
           </button>
+          <button type="button" disabled={!props.onEditSound} onClick={props.onEditSound ?? undefined}>Sound</button>
           <button type="button" onClick={props.onEditPitch}>
             Pitch
           </button>

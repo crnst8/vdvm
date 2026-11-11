@@ -2,7 +2,7 @@
 // to other machines (same maker, neighbours in library order, surprise me).
 import { useState } from 'react'
 import type { CatalogIndex, Machine } from '../contract/types'
-import { shortKitLabels, sortMachines } from '../data/catalog'
+import { kitChoices, kitsOf, sortMachines } from '../data/catalog'
 import { Sheet } from './Sheet'
 import { Art } from './Art'
 import { KitKeys } from './KitSheet'
@@ -51,7 +51,7 @@ export function MachineSheet(props: {
     .sort((a, b) => Math.abs(ordered.indexOf(a) - at) - Math.abs(ordered.indexOf(b) - at))
     .slice(0, 12)
     .sort((a, b) => ordered.indexOf(a) - ordered.indexOf(b))
-  const kits = index.kits.filter((k) => k.machineId === m.id)
+  const kits = kitsOf(index, m.id)
   const fav = props.favourites.has(m.id)
   const others = ordered.filter((x) => x.id !== m.id)
   const surprise = () => {
@@ -60,8 +60,7 @@ export function MachineSheet(props: {
     props.onNavigate(others[Math.floor(Math.random() * others.length)].id)
   }
 
-  const labels = shortKitLabels(m, kits)
-  const kitKeys = kits.map((k) => ({ id: k.id, label: labels.get(k.id) ?? k.label, full: k.label }))
+  const kitKeys = kitChoices(m, kits)
 
   return (
     <Sheet

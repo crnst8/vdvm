@@ -88,7 +88,7 @@ for (const rec of records) {
   const kitUrl = `catalog/kits/${kit.id}/${revision}.json`
   await mkdir(path.dirname(path.join(root, kitUrl)), { recursive: true })
   await writeFile(path.join(root, kitUrl), stableJson(kit))
-  kitEntries.push({ id: kit.id, machineId: kit.machineId, label: kit.label, revision, url: kitUrl })
+  kitEntries.push({ id: kit.id, machineId: kit.machineId, label: kit.label, slotCount: kit.slots.length, sampleCount: kit.samples.length, revision, url: kitUrl })
 }
 
 const credits: Credits = { schemaVersion: 1, credits: {} }

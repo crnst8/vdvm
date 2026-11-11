@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { addTap, emptyTaps } from '../src/state/tapTempo'
 import { clampBpm } from '../src/state/pattern'
-import { neighbourMachine, kitOrder, preferredKit, shortKitLabels } from '../src/data/catalog'
+import { neighbourMachine, kitOrder, preferredKit, shortKitLabels, kitChoices, kitsOf } from '../src/data/catalog'
 import { pushRecent, toggleIn, RECENTS_MAX } from '../src/data/prefs'
 import type { CatalogIndex } from '../src/contract/types'
 
@@ -85,5 +86,26 @@ describe('machine sort', () => {
     const mk = (manufacturer: string, model: string) => ({ id: `${manufacturer}-${model}`.toLowerCase().replace(/[^a-z0-9]+/g, '-'), manufacturer, model }) as never
     const out = sortMachines([mk('Linn', 'LM-1'), mk('Linn Electronics', 'LinnDrum'), mk('Linn', '9000')]).map((m: { manufacturer: string }) => m.manufacturer)
     expect(out).toEqual(['Linn', 'Linn', 'Linn Electronics'])
+  })
+})
+
+describe('kit display contract', () => {
+  const index = JSON.parse(readFileSync('public/fixture/catalog/index.json', 'utf8')) as CatalogIndex
+  const m = index.machines[0]
+  it('memoises kit arrays and provides fallback labels', () => {
+    expect(kitsOf(index, m.id)).toBe(kitsOf(index, m.id))
+    expect(kitsOf(index, 'absent')).toBe(kitsOf(index, 'absent'))
+    expect(kitChoices(m, kitsOf(index, m.id)).every(k => k.label && k.group === 'main')).toBe(true)
+  })
+  it('uses published short names and counts', () => {
+    const kit = { ...index.kits[0], shortLabel: 'Archive B', group: 'unsorted' as const, slotCount: 8, sampleCount: 74 }
+    expect(kitChoices(m, [kit])[0]).toMatchObject({ label: 'Archive B', group: 'unsorted', meta: '8 hits · 74 sounds' })
+    expect(kitChoices(m, [{...kit, sampleCount: 8}])[0].meta).toBe('8 hits')
+  })
+  it('makes nine MC-303 fallback names distinct', () => {
+    const kits = Array.from({length:9}, (_,i) => ({...index.kits[0], id: `mc-${i}`, label: `Roland MC-303 — unidentified one-shots, bank ${Math.floor(i/2)+1}`}))
+    const labels = kitChoices({...m, manufacturer:'Roland', model:'MC-303',displayName:'Roland MC-303'}, kits).map(k => k.label)
+    expect(new Set(labels).size).toBe(9)
+    expect(labels.join()).not.toContain('one-shots')
   })
 })

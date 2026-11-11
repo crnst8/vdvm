@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 - 2026-11-12
+
+- Named kit selection, grouped unsorted kits, expandable library cards and remembered browsing position.
+- Sound stepping, filtering and loading feedback; latest choice wins and decoded pins follow the pattern.
+- iPhone safe areas, keyboard handling and wider iPad portrait controls.
+- Faster cached launch, parallel storage reads, reused artwork and safe shell updates.
+- Consistent catalog labels and conservative filename role corrections.
+
 ## 1.2.0 - 2026-10-23
 
 - Echo sheet redesigned as the SPEC-O tape unit

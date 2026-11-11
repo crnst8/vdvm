@@ -14,10 +14,16 @@ export function checkIndex(index: CatalogIndex): string[] {
       if (art && !isSafeRelativeUrl(art.url)) errors.push(`machine ${m.id}: unsafe asset url ${art.url}`)
     }
   }
+  const names = new Set<string>()
   const kitIds = new Set<string>()
   for (const k of index.kits) {
     if (kitIds.has(k.id)) errors.push(`duplicate kit id ${k.id}`)
     kitIds.add(k.id)
+    if (k.shortLabel) {
+      const name = `${k.machineId}:${k.shortLabel}`
+      if (names.has(name)) errors.push(`duplicate kit shortLabel ${name}`)
+      names.add(name)
+    }
     if (!machineIds.has(k.machineId)) errors.push(`kit ${k.id}: unknown machine ${k.machineId}`)
     if (!isSafeRelativeUrl(k.url)) errors.push(`kit ${k.id}: unsafe url ${k.url}`)
   }

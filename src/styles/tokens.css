@@ -22,6 +22,9 @@
   --outside: #151414;
   --focus: #ffc400;
   /* Top inset every pane pays; raised for the installed app at the end of this file. */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
   /* Phone header strip, its hairlines and the V.D.V.M mark (after the 2026-10-02 phone mockup). */
   --band: #1f242e;

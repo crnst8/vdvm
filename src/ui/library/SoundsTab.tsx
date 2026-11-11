@@ -2,21 +2,22 @@ import { useState } from 'react'
 import type { KitManifest, Sample } from '../../contract/types'
 import { iconFor } from '../../data/catalog'
 import { formatDb } from '../VolumeSheet'
-import { ChevronIcon, INSTRUMENT_ICONS } from '../icons'
+import { TriangleIcon, ChevronIcon, INSTRUMENT_ICONS } from '../icons'
 
 export interface SoundsTabProps {
   kit: KitManifest
   tracks: Record<string, { sampleId: string; gainDb: number } | undefined>
   selectedSlotId: string | null
-  isReady: (s: Sample) => boolean
+  pending: {slotId: string; sampleId: string} | null
   onSelectSlot: (slotId: string) => void
-  onChooseSample: (slotId: string, s: Sample) => void
+  onChooseSample: (slotId: string, s: Sample, dir?: -1 | 1) => void
   onVolume: (slotId: string) => void
   onPitch: (slotId: string) => void
 }
 
 export function SoundsTab(p: SoundsTabProps) {
   const [open, setOpen] = useState<string | null>(p.selectedSlotId)
+  const [filter, setFilter] = useState('')
   return (
     <div className="stab">
       <ul className="slist">
@@ -27,6 +28,9 @@ export function SoundsTab(p: SoundsTabProps) {
           const sample = p.kit.samples.find((s) => s.id === sampleId)
           const missing = !slot.sampleIds.includes(sampleId)
           const expanded = open === slot.id
+          const sounds = slot.sampleIds.map(id => p.kit.samples.find(s => s.id === id)!).filter(Boolean).filter(s => (s.label ?? s.id).toLowerCase().includes(filter.toLowerCase()))
+          const at = sounds.findIndex(s => s.id === (p.pending?.slotId === slot.id ? p.pending.sampleId : sampleId))
+          const step = (dir: -1 | 1) => { const s = sounds[(at + dir + sounds.length) % sounds.length]; if (s) p.onChooseSample(slot.id, s, dir) }
           return (
             <li key={slot.id} className={`srow${slot.id === p.selectedSlotId ? ' srow--selected' : ''}`}>
               <div className="srow__line">
@@ -52,27 +56,42 @@ export function SoundsTab(p: SoundsTabProps) {
                     className="iconbtn"
                     aria-expanded={expanded}
                     aria-label={`${slot.sampleIds.length} sounds for ${slot.label}`}
-                    onClick={() => setOpen(expanded ? null : slot.id)}
+                    onClick={() => { setFilter(''); setOpen(expanded ? null : slot.id) }}
                   >
-                    <ChevronIcon open={expanded} />
+                    <span className="sound-count">{slot.sampleIds.length}</span><ChevronIcon open={expanded} />
                   </button>
                 ) : (
                   <span className="srow__spacer" aria-hidden="true" />
                 )}
               </div>
+              {expanded && <div className="sound-tools">
+                <div className="sound-stepper">
+                  <button type="button" aria-label="Previous sound" disabled={!sounds.length} onClick={() => step(-1)}><TriangleIcon dir="left" /></button>
+                  <output><span>{sounds[at]?.label ?? sample?.label}</span><b>{Math.max(0, at + 1)}/{sounds.length}</b></output>
+                  <button type="button" aria-label="Next sound" disabled={!sounds.length} onClick={() => step(1)}><TriangleIcon dir="right" /></button>
+                </div>
+                {slot.sampleIds.length > 12 && <input type="search" aria-label="Filter sounds" placeholder="Filter" value={filter} onChange={e => setFilter(e.target.value)} />}
+                {!sounds.length && <span>No sounds</span>}
+              </div>}
               {expanded && (
                 <ul className="variants" role="radiogroup" aria-label={`Sound for ${slot.label}`}>
-                  {slot.sampleIds.map((id) => {
-                    const s = p.kit.samples.find((x) => x.id === id)
-                    if (!s) return null
+                  {sounds.map((s) => {
+                    const id = s.id
                     return (
                       <li key={id}>
-                        <button type="button" role="radio" aria-checked={id === sampleId} className="variant" onClick={() => p.onChooseSample(slot.id, s)}>
+                        <button type="button" role="radio" aria-checked={id === sampleId} aria-busy={p.pending?.slotId === slot.id && p.pending.sampleId === id}
+                          ref={el => { if (el && id === sampleId) requestAnimationFrame(() => el.scrollIntoView({block:'nearest'})) }}
+                          onKeyDown={e => {
+                            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                            e.preventDefault()
+                            const rows = [...e.currentTarget.closest('ul')!.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+                            rows[(rows.indexOf(e.currentTarget) + (e.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length]?.focus()
+                          }}
+                          className={`variant${p.pending?.slotId === slot.id && p.pending.sampleId === id ? ' variant--loading' : ''}`} onClick={() => p.onChooseSample(slot.id, s)}>
                           <span className="variant__dot" aria-hidden="true" />
                           <span>{s.label ?? id}</span>
                           <span className="muted variant__meta">
                             {s.durationSec.toFixed(2)} s{id === slot.defaultSampleId ? ' · default' : ''}
-                            {!p.isReady(s) ? ' · not loaded' : ''}
                           </span>
                         </button>
                       </li>

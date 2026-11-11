@@ -178,3 +178,16 @@ export function useThrottle(fn: () => void, ms: number) {
     }
   }, [ms])
 }
+
+/** Sets --kb to the height covered by the on-screen keyboard. */
+export function useKeyboardInset(): void {
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const update = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`)
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => { vv.removeEventListener('resize', update); vv.removeEventListener('scroll', update); document.documentElement.style.removeProperty('--kb') }
+  }, [])
+}

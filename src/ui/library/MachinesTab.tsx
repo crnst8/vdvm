@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogIndex, Machine } from '../../contract/types'
-import { preferredKit, sortMachines } from '../../data/catalog'
+import { kitChoices, kitsOf, preferredKit, sortMachines } from '../../data/catalog'
 import type { ArrowScope } from '../../data/prefs'
 import { MachineCard } from './MachineCard'
 import { ChevronIcon } from '../icons'
@@ -15,6 +15,17 @@ function GroupLogo({ machines, resolve }: { machines: Machine[]; resolve: (rel: 
 }
 
 type Filter = 'all' | 'favourites' | 'recent'
+const view = { query: '', filter: 'all' as Filter, openMakers: null as Set<string> | null, chosenMaker: null as string | null, expandedMachineId: undefined as string | null | undefined, scrollTop: 0 }
+const idleProgress = { done: 0, total: 0 }
+function useViewState<K extends keyof typeof view>(key: K, fallback: (typeof view)[K]) {
+  const [value, update] = useState<(typeof view)[K]>(view[key] ?? fallback)
+  const set = (next: (typeof view)[K] | ((cur: (typeof view)[K]) => (typeof view)[K])) => update(cur => {
+    const value = typeof next === 'function' ? next(cur) : next
+    view[key] = value
+    return value
+  })
+  return [value, set] as const
+}
 
 /** Width (px) from which browsing by manufacturer shows makers and machines side by side. */
 const SPLIT_MIN = 760
@@ -57,24 +68,25 @@ const matches = (m: Machine, q: string) =>
   !q || [m.displayName, m.manufacturer, m.model, ...m.aliases].some((s) => s.toLowerCase().includes(q))
 
 export function MachinesTab(p: MachinesTabProps) {
-  const [query, setQuery] = useState(p.initialQuery ?? '')
-  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useViewState('query', '')
+  useLayoutEffect(() => { if (p.initialQuery) { setQuery(p.initialQuery); setFilter('all') } }, [p.initialQuery])
+  const [filter, setFilter] = useViewState('filter', 'all')
   const q = query.trim().toLowerCase()
   const activeMachineId = p.index.kits.find((k) => k.id === p.activeKitId)?.machineId ?? null
   const activeMaker = p.index.machines.find((m) => m.id === activeMachineId)?.manufacturer ?? null
   // Browsing all machines shows manufacturers as bundles; the playing machine's maker starts open.
   const bundled = filter === 'all' && !q
-  const [openMakers, setOpenMakers] = useState<Set<string>>(() => new Set(activeMaker ? [activeMaker] : []))
+  const [openMakers, setOpenMakers] = useViewState('openMakers', new Set(activeMaker ? [activeMaker] : []))
   const [root, wide] = useWiderThan(SPLIT_MIN)
   const split = wide && bundled
-  const [chosenMaker, setChosenMaker] = useState<string | null>(activeMaker)
+  const [chosenMaker, setChosenMaker] = useViewState('chosenMaker', activeMaker)
   // Keep the chosen maker in view in its column (on open, and when it changes).
   useLayoutEffect(() => {
     if (split) root.current?.querySelector('.mmaker[aria-current]')?.scrollIntoView({ block: 'nearest' })
   }, [split, chosenMaker, root])
   const toggleMaker = (maker: string, el: HTMLElement | null) => {
     setOpenMakers((cur) => {
-      const next = new Set(cur)
+      const next = new Set(cur ?? [])
       if (next.has(maker)) next.delete(maker)
       else {
         next.add(maker)
@@ -107,22 +119,37 @@ export function MachinesTab(p: MachinesTabProps) {
     return [...byMaker].map(([maker, machines]) => ({ maker, machines }))
   }, [shown, filter])
 
+  const [expandedMachineId, setExpandedMachineId] = useViewState('expandedMachineId', activeMachineId && kitsOf(p.index, activeMachineId).length > 1 ? activeMachineId : null)
+  const toggleKits = useCallback((id: string) => setExpandedMachineId(cur => cur === id ? null : id), [])
+  const choices = useMemo(() => new Map(p.index.machines.map(m => [m.id, kitChoices(m, kitsOf(p.index, m.id))])), [p.index])
+  const preferred = useMemo(() => new Map(p.index.machines.map(m => [m.id, preferredKit(p.index, m.id, p.recents)?.id ?? null])), [p.index, p.recents])
+  useLayoutEffect(() => {
+    const el = root.current
+    const scrollers = () => [el?.querySelector('.mmachines'), el?.closest('.libpanel'), el?.closest('dialog')].filter((x): x is Element => !!x)
+    const restore = requestAnimationFrame(() => { for (const x of scrollers()) if (x.scrollHeight > x.clientHeight) { x.scrollTop = view.scrollTop; break } })
+    const save = (e: Event) => { const target = e.target as Element; if (scrollers().includes(target)) view.scrollTop = target.scrollTop }
+    document.addEventListener('scroll', save, true)
+    return () => { cancelAnimationFrame(restore); document.removeEventListener('scroll', save, true) }
+  }, [root, split])
   const card = (m: Machine) => (
     <MachineCard
       key={m.id}
       machine={m}
-      kits={p.index.kits.filter((k) => k.machineId === m.id)}
+      kits={kitsOf(p.index, m.id)}
+      kitChoices={choices.get(m.id)}
+      expanded={expandedMachineId === m.id}
+      onToggleKits={toggleKits}
       activeKitId={p.activeKitId}
       loadingKitId={p.loadingKitId}
-      progress={p.progress}
+      progress={kitsOf(p.index, m.id).some(k => k.id === p.loadingKitId) ? p.progress : idleProgress}
       favourite={p.favourites.has(m.id)}
       savedOffline={p.index.kits.some((k) => k.machineId === m.id && p.savedKitIds.has(k.id))}
       showLogo={filter === 'recent'}
-      preferredKitId={preferredKit(p.index, m.id, p.recents)?.id ?? null}
+      preferredKitId={preferred.get(m.id) ?? null}
       resolve={p.resolve}
       onSelectKit={p.onSelectKit}
-      onToggleFavourite={() => p.onToggleFavourite(m.id)}
-      onDetails={() => p.onDetails(m.id)}
+      onToggleFavourite={p.onToggleFavourite}
+      onDetails={p.onDetails}
     />
   )
 
@@ -214,11 +241,11 @@ export function MachinesTab(p: MachinesTabProps) {
       ) : split ? splitView() : (
         groups.map((g) =>
           bundled ? (
-            <section key={g.maker} className={`mbundle${openMakers.has(g.maker) ? ' mbundle--open' : ''}`}>
+            <section key={g.maker} className={`mbundle${openMakers?.has(g.maker) ? ' mbundle--open' : ''}`}>
               <button
                 type="button"
                 className="mbundle__head"
-                aria-expanded={openMakers.has(g.maker)}
+                aria-expanded={openMakers?.has(g.maker)}
                 onClick={(e) => toggleMaker(g.maker, e.currentTarget.parentElement)}
               >
                 <GroupLogo machines={g.machines} resolve={p.resolve} />
@@ -227,10 +254,10 @@ export function MachinesTab(p: MachinesTabProps) {
                   {g.maker === activeMaker && <span className="led led--on" aria-label="Playing" />}
                   {g.machines.some((m) => p.favourites.has(m.id)) && <span className="mbundle__star" aria-label="Has favourites">★</span>}
                   <span className="mbundle__count">{g.machines.length}</span>
-                  <ChevronIcon open={openMakers.has(g.maker)} />
+                  <ChevronIcon open={!!openMakers?.has(g.maker)} />
                 </span>
               </button>
-              {openMakers.has(g.maker) && <ul className="mlist mbundle__list">{g.machines.map(card)}</ul>}
+              {openMakers?.has(g.maker) && <ul className="mlist mbundle__list">{g.machines.map(card)}</ul>}
             </section>
           ) : (
             <section key={g.maker || 'recent'} className="mgroup" aria-label={g.maker || 'Recent'}>

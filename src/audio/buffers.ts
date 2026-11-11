@@ -138,6 +138,11 @@ export class BufferStore {
     )
   }
 
+  setPin(name: string, hashes: Iterable<string>) {
+    this.pins.set(name, new Set(hashes))
+    this.evict()
+  }
+
   unpin(name: string) {
     this.pins.delete(name)
     this.evict()

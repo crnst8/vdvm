@@ -27,6 +27,7 @@ export interface TransportApi {
   currentStep(): number | null
   readonly activeKit: KitManifest | null
   isSampleReady(sample: Sample): boolean
+  preloadSample?(sample: Sample): void
   prepareSample(sample: Sample): Promise<void>
   setPageHidden(hidden: boolean): void
 }

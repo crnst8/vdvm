@@ -37,6 +37,7 @@ async function sha256Hex(data: ArrayBuffer) {
 }
 
 export class MediaCache {
+  private cachePromise = hasCaches() ? caches.open(MEDIA_CACHE) : null
   private records = new Map<string, MediaRecord>()
   private offline = new Map<string, OfflineKitRecord>()
   private ready: Promise<void>
@@ -142,14 +143,13 @@ export class MediaCache {
    * session-only playback.
    */
   async fetch(url: string, sha256: string): Promise<ArrayBuffer> {
-    await this.ready
     if (hasCaches()) {
       try {
-        const hit = await (await caches.open(MEDIA_CACHE)).match(url)
+        const hit = await (await this.cachePromise!).match(url)
         if (hit) {
           const data = await hit.arrayBuffer()
           this.cacheHits++
-          this.touch(url)
+          void this.ready.then(() => this.touch(url))
           return data
         }
       } catch {
@@ -168,6 +168,7 @@ export class MediaCache {
   }
 
   private async store(url: string, sha256: string, data: ArrayBuffer, type: string) {
+    await this.ready
     if (!hasCaches()) return
     try {
       await this.makeRoom(data.byteLength)
@@ -319,6 +320,7 @@ export class MediaCache {
   async clearAll() {
     if (hasCaches()) {
       await caches.delete(MEDIA_CACHE)
+      this.cachePromise = caches.open(MEDIA_CACHE)
     }
     for (const url of this.records.keys()) await dbDelete(STORES.media, url)
     for (const id of this.offline.keys()) await dbDelete(STORES.offlineKits, id)
@@ -340,7 +342,21 @@ export class MediaCache {
  */
 export async function fetchCatalogJson(url: string, opts: { revalidate: boolean }): Promise<Response> {
   try {
-    const res = await fetch(url, opts.revalidate ? { cache: 'no-cache' } : undefined)
+    const network = fetch(url, opts.revalidate ? { cache: 'no-cache' } : undefined)
+    if (opts.revalidate && hasCaches()) {
+      const cache = await caches.open(CATALOG_CACHE)
+      const cached = await cache.match(url)
+      if (cached) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          return await Promise.race([
+            network.then(async res => { if (res.ok) await cache.put(url, res.clone()).catch(() => {}); return res.ok ? res : cached }),
+            new Promise<Response>(resolve => { timer = setTimeout(() => resolve(cached), 2000) }),
+          ])
+        } finally { if (timer) clearTimeout(timer) }
+      }
+    }
+    const res = await network
     if (res.ok || !hasCaches()) return res
     const cached = await (await caches.open(CATALOG_CACHE)).match(url)
     return cached ?? res

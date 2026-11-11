@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { Transport } from '../src/audio/transport'
 import { newPatternState, patternReducer, type PatternState } from '../src/state/pattern'
@@ -244,4 +244,20 @@ describe('transport', () => {
     t.setPattern({ ...demo(kitC), swing: 63, circuit: true })
     expect(t.effectiveSwing().amount).toBeCloseTo(62.5, 6)
   })
+})
+
+it('updates active pins with pattern choices and leaves them alone during a pending switch', async () => {
+  const { t } = setup()
+  t.setPattern(demo(kitA))
+  await t.selectKit(kitA)
+  const buffers = (t as unknown as { buffers: import('../src/audio/buffers').BufferStore }).buffers
+  const pins = vi.spyOn(buffers, 'setPin')
+  t.setPattern(demo(kitA))
+  expect(pins).toHaveBeenCalledOnce()
+  t.play()
+  await t.selectKit(kitB)
+  pins.mockClear()
+  t.setPattern(demo(kitA))
+  expect(pins).not.toHaveBeenCalled()
+  t.stop()
 })

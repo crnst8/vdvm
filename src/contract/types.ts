@@ -213,6 +213,10 @@ export interface KitEntry {
    * URL relative to the configured catalog base URL. No scheme, no leading slash, no `..` or `.` segments, no backslashes, no query or fragment.
    */
   url: string
+  shortLabel?: string
+  group?: 'main' | 'unsorted'
+  slotCount?: number
+  sampleCount?: number
   [k: string]: unknown
 }
 /**

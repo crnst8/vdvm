@@ -63,9 +63,9 @@ export function LogoBay(props: {
       id="kits-button"
       className={`tkey varkey${props.loadingKitId ? ' kitkey--loading' : ''}`}
       disabled={!manyKits}
-      aria-label={currentKit ? `Variant ${at + 1} of ${props.kits.length}: ${currentKit.full}.${manyKits ? ' Next variant. Hold for the list' : ''}` : 'Variant'}
+      aria-label={currentKit ? `Kit ${at + 1} of ${props.kits.length}: ${currentKit.full}.${manyKits ? props.kits.length === 2 ? ' Switch kit' : ' Choose kit' : ''}` : 'Kit'}
       title={currentKit ? (manyKits ? `${currentKit.full} (${at + 1} of ${props.kits.length})` : currentKit.full) : undefined}
-      {...hold({ onTap: props.onCycleKit, onHold: props.onOpenKits })}
+      {...hold({ onTap: props.kits.length === 2 ? props.onCycleKit : props.onOpenKits, onHold: props.onOpenKits })}
     >
       <span className="tkey__caption">VAR</span>
       <span className="varkey__num">{currentKit ? at + 1 : 1}</span>

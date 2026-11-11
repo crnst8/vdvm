@@ -24,11 +24,33 @@ export function sortMachines(machines: Machine[]): Machine[] {
 
 /** Every kit in library order: machines sorted, then each machine's kits in index order. */
 export function kitOrder(index: CatalogIndex): KitEntry[] {
-  return sortMachines(index.machines).flatMap((m) => index.kits.filter((k) => k.machineId === m.id))
+  return sortMachines(index.machines).flatMap((m) => kitsOf(index, m.id))
 }
 
 /** A machine's kits in index order. */
-export const kitsOf = (index: CatalogIndex, machineId: string) => index.kits.filter((k) => k.machineId === machineId)
+const byMachine = new WeakMap<CatalogIndex, Map<string, KitEntry[]>>()
+const emptyKits: KitEntry[] = []
+export function kitsOf(index: CatalogIndex, machineId: string): KitEntry[] {
+  let map = byMachine.get(index)
+  if (!map) {
+    map = new Map()
+    for (const k of index.kits) {
+      const list = map.get(k.machineId) ?? []
+      list.push(k)
+      map.set(k.machineId, list)
+    }
+    byMachine.set(index, map)
+  }
+  return map.get(machineId) ?? emptyKits
+}
+export interface KitChoice { id: string; label: string; full: string; group: 'main' | 'unsorted'; meta: string }
+export function kitChoices(machine: Machine, kits: KitEntry[]): KitChoice[] {
+  const labels = shortKitLabels(machine, kits)
+  const authored = kits.every(k => k.shortLabel)
+  return kits.map(k => ({ id: k.id, label: (authored ? k.shortLabel : labels.get(k.id)) ?? k.label,
+    full: k.label, group: k.group ?? 'main',
+    meta: k.slotCount && k.sampleCount ? `${k.slotCount} hits${k.sampleCount === k.slotCount ? '' : ` · ${k.sampleCount} sounds`}` : '' }))
+}
 
 /**
  * Machine `dir` steps from `fromMachineId` in library order, wrapping. With
@@ -76,7 +98,7 @@ export function shortKitLabels(machine: Machine, kits: KitEntry[]): Map<string, 
   const parts = kits.map((k) => {
     const [head, ...rest] = k.label.split(' — ')
     const tail = rest.join(' — ').trim()
-    const variant = tail ? tail.replace(/^archive variants$/i, 'archive') : ''
+    const variant = tail ? tail.replace(/^archive variants$/i, 'archive').replace(/^unidentified one-shots, bank (\d+)$/i, 'Unsorted $1') : ''
     const source = strip(head)
     return { k, source, variant }
   })

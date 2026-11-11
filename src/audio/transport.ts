@@ -175,6 +175,9 @@ export class Transport {
   // --- pattern ------------------------------------------------------------
   setPattern(p: PatternState) {
     this.pattern = p
+    if (this.buffers && this.active && !this.pending && p.kitId === this.active.kit.id) {
+      this.buffers.setPin(ACTIVE, this.requestsFor(this.active).map(r => r.sha256))
+    }
     this.engine?.setEcho(echoDspParams(p.echo, p.bpm))
   }
 
@@ -247,6 +250,11 @@ export class Transport {
     this.ensureContext()
     await this.buffers!.load({ sha256: sample.blobSha256, url: this.deps.resolveUrl(sample.url) })
     this.buffers!.addToPin(ACTIVE, sample.blobSha256)
+  }
+
+  preloadSample(sample: Sample) {
+    this.ensureContext()
+    void this.buffers!.load({ sha256: sample.blobSha256, url: this.deps.resolveUrl(sample.url) }).catch(() => {})
   }
 
   isSampleReady(sample: Sample) {
