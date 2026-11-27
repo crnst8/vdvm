@@ -21,6 +21,9 @@
   --text-muted: #a39d8a;
   --outside: #151414;
   --focus: #ffc400;
+  /* Motion: a strong ease-out for things that appear, and the iOS sheet/navigation curve. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Top inset every pane pays; raised for the installed app at the end of this file. */
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);

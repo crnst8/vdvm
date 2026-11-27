@@ -134,6 +134,8 @@ const walk = async (dir: string): Promise<string[]> => {
   return out
 }
 for (const f of [...(await walk(path.join(root, 'catalog'))), ...(await walk(path.join(root, 'media')))]) {
+  // This validator's own report (written below) is not catalog content; a second run must not fail on it.
+  if (f === 'catalog/validation.json') continue
   if (!referenced.has(f)) {
     // Full builds keep old immutable media/manifests for active/offline kits
     // and the last good index. Fixture/staging outputs remain strict.

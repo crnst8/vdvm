@@ -18,7 +18,8 @@ import { StepBank } from './ui/StepBank'
 import { InstrumentStrip } from './ui/InstrumentStrip'
 import { TransportBar } from './ui/TransportBar'
 import { LibrarySheet } from './ui/LibrarySheet'
-import { MachineSheet } from './ui/MachineSheet'
+import { MachinePage } from './ui/MachinePage'
+import { initialNav, navReducer } from './state/nav'
 import { VolumeSheet } from './ui/VolumeSheet'
 import { PitchSheet } from './ui/PitchSheet'
 import { EchoSheet } from './ui/EchoSheet'
@@ -83,8 +84,11 @@ export function App() {
   const [page, setPage] = useState(0)
   const [playStep, setPlayStep] = useState<number | null>(null)
   const [flashing, setFlashing] = useState<Set<string>>(new Set())
-  const [libraryOpen, setLibraryOpen] = useState(false)
-  const [machineOpen, setMachineOpen] = useState(false)
+  /** The library sheet: open state and the machine pages pushed above the library. */
+  const [nav, navTo] = useReducer(navReducer, initialNav)
+  /** Panel control focused when the library sheet closes (Safari does not focus buttons on click). */
+  const [navOpener, setNavOpener] = useState('library-button')
+  const libraryOpen = nav.open
   /** Volume sheet target: a slot, and the step it was opened from (null = the drum). */
   const [volume, setVolume] = useState<{ slotId: string; step: number | null } | null>(null)
   /** Pitch sheet target: a slot (null = overall only), the step to select, and which knob to focus. */
@@ -96,10 +100,6 @@ export function App() {
   useEffect(() => () => {
     if (pitchPreviewFrame.current !== null) cancelAnimationFrame(pitchPreviewFrame.current)
   }, [])
-  /** Machine shown in details: the active kit's machine, or one picked while browsing. */
-  const [detailsMachineId, setDetailsMachineId] = useState<string | null>(null)
-  /** Machines visited inside the details sheet, for its Back button. */
-  const [detailsTrail, setDetailsTrail] = useState<string[]>([])
   const [tempoOpen, setTempoOpen] = useState(false)
   const [kitsOpen, setKitsOpen] = useState(false)
   const [rhythmOpen, setRhythmOpen] = useState(false)
@@ -111,8 +111,6 @@ export function App() {
   const [outputOpen, setOutputOpen] = useState(false)
   /** Steps as they were before the header bin cleared them; undoable until the next edit or timeout. */
   const [cleared, setCleared] = useState<{ id: string; edits: number; steps: Record<string, boolean[]> } | null>(null)
-  /** Search handed to the library's machine list; the counter remounts the tab so it applies. */
-  const [machineQuery, setMachineQuery] = useState({ text: '', n: 0 })
   const keyTaps = useRef(emptyTaps())
   const userPrefs = useSyncExternalStore(prefs.subscribe, prefs.getSnapshot)
   const favourites = useMemo(() => new Set(userPrefs.favourites), [userPrefs.favourites])
@@ -162,7 +160,7 @@ export function App() {
       // Plugin with no library yet (unbundled first run, or a missing project library): start in Sources.
       setBootError(missing ?? 'No sample library.')
       prefs.setLibraryTab('sources')
-      setLibraryOpen(true)
+      showLibrary()
       return
     }
     const draftPromise = loadDraft().catch(e => { setStorageError((e as Error).message); return null })
@@ -184,7 +182,7 @@ export function App() {
       dispatch({ type: 'replace', state: fromPattern(draft.pattern, draft.saved) })
       setBootError(missing)
       prefs.setLibraryTab('sources')
-      setLibraryOpen(true)
+      showLibrary()
       return
     }
     const wantedKit = (draft && cat.kitEntry(draft.pattern.kitId)?.id) ?? cat.kitEntry(DEFAULT_KIT_ID)?.id ?? cat.index.kits[0]?.id
@@ -192,7 +190,7 @@ export function App() {
       setBootError('The catalog has no kits.')
       if (platform.native) {
         prefs.setLibraryTab('sources')
-        setLibraryOpen(true)
+        showLibrary()
       }
       return
     }
@@ -534,7 +532,7 @@ export function App() {
     } else {
       await switchKit(entry.id, make)
     }
-    setLibraryOpen(false)
+    navTo({ type: 'close' })
   }
 
   const newPattern = () => {
@@ -542,7 +540,7 @@ export function App() {
     const next = newPatternState(kit, newId())
     transport.setPattern(next)
     dispatch({ type: 'replace', state: next })
-    setLibraryOpen(false)
+    navTo({ type: 'close' })
   }
 
   const duplicate = async (p: Pattern) => {
@@ -700,11 +698,20 @@ export function App() {
           ? { phase: 'fetch', fraction: 0 }
           : null
 
-  const openMachineDetails = useCallback((machineId: string) => {
-    setDetailsMachineId(machineId)
-    setDetailsTrail([])
-    setMachineOpen(true)
-  }, [])
+  /** Machine details from outside the library (panel, search): the library opens at library → machine,
+   *  on the machines tab showing that machine's maker, so Back leads there. */
+  const openMachineDetails = useCallback((machineId: string, opener: string) => {
+    const m = catalog?.machine(machineId)
+    if (!m) return
+    setNavOpener(opener)
+    prefs.setLibraryTab('machines')
+    navTo({ type: 'details', id: m.id, maker: m.manufacturer })
+  }, [catalog])
+  const showLibrary = () => {
+    setNavOpener('library-button')
+    navTo({ type: 'library' })
+  }
+  const pushMachine = useCallback((machineId: string) => navTo({ type: 'push', id: machineId }), [])
 
   // ---- machine arrows and kit keys --------------------------------------------------
   // Step from the machine most recently asked for, so repeated presses keep moving while one loads.
@@ -835,7 +842,7 @@ export function App() {
     retry = platform.native
       ? () => {
           prefs.setLibraryTab('sources')
-          setLibraryOpen(true)
+          showLibrary()
         }
       : () => void boot()
   } else if (snap.error) {
@@ -928,7 +935,7 @@ export function App() {
         onAudio={() => void exportAudio()}
         name={pattern?.name ?? 'UNTITLED'}
         saved={pattern ? isSaved(pattern) : false}
-        onLibrary={() => setLibraryOpen(true)}
+        onLibrary={() => showLibrary()}
         onRename={(name) => dispatch({ type: 'rename', name })}
         onSave={() => void save()}
         canClear={!!pattern && Object.values(pattern.tracks).some((t) => t.steps.some(Boolean))}
@@ -940,7 +947,7 @@ export function App() {
       <hr className="rule rule--single" />
       <LogoBay
         desktop={desktop}
-        onLibrary={() => setLibraryOpen(true)}
+        onLibrary={() => showLibrary()}
         onAbout={() => setAboutOpen(true)}
         resolve={resolve}
         prevLabel={prevMachine?.displayName ?? null}
@@ -964,11 +971,7 @@ export function App() {
         status={status}
         statusKind={statusKind}
         onRetry={retry}
-        onDetails={() => {
-          setDetailsMachineId(null)
-          setDetailsTrail([])
-          setMachineOpen(true)
-        }}
+        onDetails={() => displayMachine && openMachineDetails(displayMachine.id, 'machine-button')}
       />
       <div className="rule rule--stack" aria-hidden="true" />
       <StepBank
@@ -1049,9 +1052,33 @@ export function App() {
       />
       <LibrarySheet
         open={libraryOpen}
-        onClose={() => setLibraryOpen(false)}
+        onClose={() => navTo({ type: 'close' })}
         tab={userPrefs.libraryTab}
         onTab={prefs.setLibraryTab}
+        stack={nav.stack}
+        dir={nav.dir}
+        returnFocusId={navOpener}
+        onBack={() => navTo({ type: 'pop' })}
+        machine={(id) => catalog?.machine(id) ?? null}
+        renderMachine={(m) => catalog && (
+          <MachinePage
+            machine={m}
+            index={catalog.index}
+            resolve={resolve}
+            activeKitId={kit?.id ?? null}
+            loadingKitId={loadingKitId}
+            progress={snap.progress}
+            favourites={favourites}
+            onToggleFavourite={prefs.toggleFavourite}
+            onSelectKit={(id) => void switchKit(id)}
+            onOpen={pushMachine}
+            onStep={(id, dir) => navTo({ type: 'step', id, dir })}
+            onRevealMaker={(maker) => {
+              prefs.setLibraryTab('machines')
+              navTo({ type: 'reveal', maker })
+            }}
+          />
+        )}
         machines={
           catalog
             ? {
@@ -1067,9 +1094,8 @@ export function App() {
                 onArrowScope: prefs.setArrowScope,
                 onSelectKit: selectLibraryKit,
                 onToggleFavourite: prefs.toggleFavourite,
-                onDetails: openMachineDetails,
-                initialQuery: machineQuery.text,
-                key: machineQuery.n,
+                onDetails: pushMachine,
+                reveal: nav.reveal,
               }
             : null
         }
@@ -1102,11 +1128,11 @@ export function App() {
                 onSelectSlot: selectSlot,
                 onChooseSample: (slotId, s, dir) => void chooseSample(s, slotId, dir),
                 onVolume: (slotId) => {
-                  setLibraryOpen(false)
+                  navTo({ type: 'close' })
                   openVolume(slotId, null)
                 },
                 onPitch: (slotId) => {
-                  setLibraryOpen(false)
+                  navTo({ type: 'close' })
                   openPitch(slotId, null)
                 },
               }
@@ -1168,7 +1194,7 @@ export function App() {
           setSelectedSlotId(volume.slotId)
           setVolume(null)
           prefs.setLibraryTab('sounds')
-          setLibraryOpen(true)
+          showLibrary()
         } : null}
         onEditPitch={editPitchFromVolume}
       />
@@ -1213,39 +1239,6 @@ export function App() {
             if (pitchTargetRef.current === pitch && transport.getSnapshot().playing === wasPlaying) transport.audition(id, step)
           })
         }}
-      />
-      <MachineSheet
-        open={machineOpen}
-        onClose={() => setMachineOpen(false)}
-        machine={(detailsMachineId && catalog?.machine(detailsMachineId)) || displayMachine}
-        index={catalog?.index ?? null}
-        resolve={(rel) => catalog!.url(rel)}
-        activeKitId={kit?.id ?? null}
-        loadingKitId={loadingKitId}
-        progress={snap.progress}
-        favourites={favourites}
-        onToggleFavourite={prefs.toggleFavourite}
-        onSelectKit={(id) => void switchKit(id)}
-        onBrowseMaker={(maker) => {
-          setMachineQuery((q) => ({ text: maker, n: q.n + 1 }))
-          prefs.setLibraryTab('machines')
-          setMachineOpen(false)
-          setLibraryOpen(true)
-        }}
-        onNavigate={(id) => {
-          const current = detailsMachineId ?? machine?.id
-          if (current) setDetailsTrail((t) => [...t, current])
-          setDetailsMachineId(id)
-        }}
-        onBack={
-          detailsTrail.length
-            ? () => {
-                setDetailsMachineId(detailsTrail[detailsTrail.length - 1])
-                setDetailsTrail((t) => t.slice(0, -1))
-              }
-            : null
-        }
-        returnFocusId={detailsTrail.length || detailsMachineId ? undefined : 'machine-button'}
       />
       <KitSheet
         open={kitsOpen && machineKits.length > 1}
@@ -1296,7 +1289,7 @@ export function App() {
           const k = preferredKit(catalog.index, machineId, userPrefs.recents)
           if (k) void switchKit(k.id)
         }}
-        onDetails={openMachineDetails}
+        onDetails={(id) => openMachineDetails(id, 'search-button')}
       />
       <About open={aboutOpen} onClose={() => setAboutOpen(false)} anchorId={desktop ? 'brand-button-desktop' : 'brand-button'} />
     </main>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 - 2026-11-27
+
+- Library and machine details are one sheet. Tapping the maker plate opens the machine's page with a Back key to the library, which shows that maker; machine pages opened from the library or from other machines go back the same way. On touch screens a drag from the left edge of a machine page also goes back.
+- The library's machine list scrolls again on iPad in landscape and on other wide windows. The maker column and the machine column scroll separately.
+- Sheets slide up from the bottom on phones and fade up in the middle on larger screens, and now animate when they close. Pages in the library slide sideways. Reduced motion keeps only fades.
+- New machines: Hammond Auto-Vari64 and Rhythm2, Hing Hon EK001, Jomox AiR Base 99, XBase 09 and XBase 888, with Hammond, Hing Hon and Jomox plates and three machine images.
+- Linn machines are grouped under one maker.
+
 ## 1.3.0 - 2026-11-12
 
 - Named kit selection, grouped unsorted kits, expandable library cards and remembered browsing position.

@@ -25,6 +25,7 @@ release/
 
 # Local only: sample library, curation pipeline and curated catalog records
 samples/
+newdrum/
 mock/
 logos/
 assets/

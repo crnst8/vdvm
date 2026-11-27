@@ -2442,6 +2442,24 @@ body {
   border: 0;
   background: transparent;
 }
+.sheet .sheet__back--label {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 40%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -10px;
+  padding: 0 10px 0 2px;
+  color: #f3b56e;
+  font-size: 15px;
+}
+.sheet__backlabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sheet__sub {
   padding: 10px 0;
   border-bottom: 1px solid #2c2a29;
@@ -4022,27 +4040,77 @@ body {
   width: 100%;
   max-height: min(calc(var(--app-h) * 0.92), calc(var(--app-h) - var(--safe-top) - 8px));
   overscroll-behavior: contain;
-  animation: sheet-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sheet::backdrop {
-  animation: sheet-dim 160ms ease-out;
+/* Motion. Phones: the sheet rises from the bottom edge on the iOS sheet curve and drops back
+   faster than it came (from wherever a drag left it). Wider screens: a centred panel fades up
+   from 97 %; it stays centred, as it is not anchored to the key that opened it. Exits are
+   shorter than entrances. Reduced motion keeps only the fades. Sheet.tsx closes the dialog on
+   the exit's animationend (EXIT_MS is the fallback, so keep exits under 300 ms). */
+.sheet[open] {
+  animation: sheet-rise 420ms var(--ease-drawer);
 }
-@keyframes sheet-in {
-  from {
-    transform: translateY(32px);
-    opacity: 0;
-  }
+.sheet[open]::backdrop {
+  animation: sheet-dim 300ms var(--ease-out);
+}
+.sheet.sheet--closing {
+  animation: sheet-drop 240ms var(--ease-drawer) forwards;
+  pointer-events: none;
+}
+.sheet.sheet--closing::backdrop {
+  animation: sheet-undim 200ms ease-out forwards;
+}
+@keyframes sheet-rise {
+  from { transform: translateY(100%); }
+}
+@keyframes sheet-drop {
+  to { transform: translateY(100%); }
 }
 @keyframes sheet-dim {
+  from { opacity: 0; }
+}
+@keyframes sheet-undim {
+  to { opacity: 0; }
+}
+@keyframes sheet-pop {
   from {
     opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+@keyframes sheet-unpop {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes sheet-fade {
+  from { opacity: 0; }
+}
+@keyframes sheet-unfade {
+  to { opacity: 0; }
+}
+@media (min-width: 520px) {
+  .sheet[open] {
+    animation: sheet-pop 240ms var(--ease-out);
+  }
+  .sheet.sheet--closing {
+    animation: sheet-unpop 160ms ease-out forwards;
+  }
+  .sheet.sheet--closing::backdrop {
+    animation-duration: 160ms;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet,
-  .sheet::backdrop {
-    animation: none;
+  .sheet[open] {
+    animation: sheet-fade 160ms ease-out;
   }
+  .sheet.sheet--closing {
+    animation: sheet-unfade 120ms ease-out forwards;
+  }
+}
+/* A changed title (a page pushed in the library) fades in where the old one was. */
+.sheet__head h2 {
+  animation: sheet-fade 200ms var(--ease-out);
 }
 .sheet__inner {
   container: sheet / inline-size;
@@ -4079,8 +4147,7 @@ body {
 .sheet .sheet__close:hover {
   background: #3a3733;
 }
-.sheet--library,
-.sheet--machine {
+.sheet--library {
   height: min(calc(var(--app-h) * 0.92), 900px);
 }
 .sheet--output,
@@ -4102,9 +4169,6 @@ body {
 .sheet--echo {
   --sheet-w: 1000px;
 }
-.sheet--machine {
-  --sheet-w: 980px;
-}
 .sheet--library {
   --sheet-w: 1120px;
 }
@@ -4117,12 +4181,6 @@ body {
   }
   .sheet--library {
     height: min(calc(var(--app-h) * 0.9), 900px);
-  }
-  /* Details change length from machine to machine; the sheet grows down from a fixed top so it
-     never jumps while browsing. */
-  .sheet--machine {
-    height: fit-content;
-    margin-top: max(24px, calc(var(--app-h) * 0.05));
   }
   .sheet__grip {
     display: none;
@@ -4258,42 +4316,139 @@ body {
   }
 }
 
-/* Library from 520 px: the sheet keeps one height and its tab panel scrolls, so the header
-   and tabs never move. Browsing by manufacturer on a wide sheet: makers on the left, the
-   chosen maker's machines on the right, each column scrolling on its own. */
+/* Library (LibrarySheet.tsx): the sheet keeps one height at every size and holds a stack of
+   pages: the library at the bottom, machine details pushed above it. Each page scrolls on
+   its own, so the header never moves and the library keeps its place under a pushed page.
+   The stack spans the sheet's full width (the inner padding moves onto the pages), so a page
+   slides in from the sheet's edge. Browsing by manufacturer on a wide sheet: makers on the
+   left, the chosen maker's machines on the right, each column scrolling on its own. */
+/* Wrappers clip rather than hide overflow: overflow: hidden still makes a scroll container, and
+   scrollIntoView (revealing a maker, keeping a card in view) would scroll it, pushing the tabs
+   or the search field out of sight with no way back. */
+.sheet--library[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
+}
+.sheet--library .sheet__inner {
+  --pad: var(--gutter);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
 @media (min-width: 520px) {
-  .sheet--library[open] {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
   .sheet--library .sheet__inner {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    padding-bottom: 0;
-  }
-  .sheet--library .libpanel {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: 24px;
-  }
-  .sheet--library .libpanel:has(.mtab--split) {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    padding-bottom: 0;
+    --pad: 24px;
   }
   .sheet--library .tabs {
     max-width: 640px;
   }
 }
+.navstack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--pad));
+  overflow: hidden;
+  overflow: clip;
+}
+.navpage {
+  position: absolute;
+  inset: 0;
+  padding: 0 var(--pad) max(24px, var(--safe-bottom), var(--kb, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #1d1c1c;
+  outline: none;
+  /* Vertical scrolling stays with the browser; sideways drags reach the edge swipe. */
+  touch-action: pan-y;
+  transition: transform 420ms var(--ease-drawer), opacity 420ms var(--ease-drawer), visibility 0s;
+}
+.navpage--library {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
+  padding-bottom: 0;
+}
+.navpage--library .sheet__sub {
+  flex: none;
+}
+.navpage--library .libpanel {
+  flex: 1;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--pad));
+  padding: 12px var(--pad) max(24px, var(--safe-bottom), var(--kb, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.navpage--library .libpanel:has(.mtab--split) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
+  padding-bottom: 0;
+}
+.navpage--machine {
+  padding-top: 16px;
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+}
+/* A covered page waits a little to the left, dimmed, then hides once the cover has arrived. */
+.navpage--under {
+  transform: translateX(-28%);
+  opacity: 0.5;
+  visibility: hidden;
+  transition: transform 420ms var(--ease-drawer), opacity 420ms var(--ease-drawer), visibility 0s 420ms;
+}
+.navpage--in-push {
+  animation: navpage-push 420ms var(--ease-drawer);
+}
+.navpage--out {
+  z-index: 1;
+  animation: navpage-pop 300ms var(--ease-drawer) forwards;
+}
+/* Previous/next machine: the new page arrives from the side it lies on in library order. */
+.navpage--in-step {
+  animation: navpage-step 220ms var(--ease-out);
+}
+@keyframes navpage-push {
+  from { transform: translateX(100%); }
+}
+@keyframes navpage-pop {
+  to { transform: translateX(100%); }
+}
+@keyframes navpage-step {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--dir, 1) * 32px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navpage,
+  .navpage--under {
+    transform: none;
+    transition: opacity 160ms ease-out, visibility 0s 160ms;
+  }
+  .navpage--under {
+    opacity: 0;
+  }
+  .navpage--in-push,
+  .navpage--in-step {
+    animation: sheet-fade 160ms ease-out;
+  }
+  .navpage--out {
+    animation: sheet-unfade 120ms ease-out forwards;
+  }
+}
+/* The split view's columns scroll, not the tab: it takes the panel's height. */
 .mtab--split {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .mtab__split {
   flex: 1;
@@ -5657,4 +5812,17 @@ html, body { overscroll-behavior: none; }
 }
 @media (min-width: 1000px) {
   .status__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+}
+
+/* Press feedback on the flat controls in sheets (keys have their own sunk state). */
+:is(.sheet, .search) :is(.mcard__main, .mini, .mmaker, .chip, .tab, .sheet__back, .sheet__close, .iconbtn, .textbtn, .kitgroup, .search__row) {
+  transition: transform 160ms var(--ease-out);
+}
+:is(.sheet, .search) :is(.mcard__main, .mini, .mmaker, .chip, .tab, .sheet__back, .sheet__close, .iconbtn, .textbtn, .kitgroup, .search__row):active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.sheet, .search) :is(.mcard__main, .mini, .mmaker, .chip, .tab, .sheet__back, .sheet__close, .iconbtn, .textbtn, .kitgroup, .search__row):active:not(:disabled) {
+    transform: none;
+  }
 }

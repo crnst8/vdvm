@@ -87,6 +87,9 @@ export default defineConfig(({ mode }) => ({
   // so the 1.1 GB public/ output stays out of the upload and deploy/pages supplies _headers.
   publicDir: mode === 'pages' ? 'deploy/pages' : mode === 'plugin' ? false : 'public',
   define: { __APP_VERSION__: JSON.stringify(version) },
+  // The sample archive, catalog records and generated media hold tens of thousands of files;
+  // watching them exhausts the inotify limit on Linux and none of them are app source.
+  server: { watch: { ignored: ['**/samples/**', '**/newdrum/**', '**/catalog/**', '**/assets/**', '**/public/media/**', '**/plugin/build/**', '**/release/**', '**/dist*/**'] } },
   plugins: [react(), ...(mode === 'plugin' ? [] : [webAppManifest(), shellServiceWorker()]), umami(loadEnv(mode, process.cwd(), 'VITE_').VITE_UMAMI_WEBSITE_ID)],
   test: {
     include: ['tests/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],

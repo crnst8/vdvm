@@ -15,7 +15,7 @@ function GroupLogo({ machines, resolve }: { machines: Machine[]; resolve: (rel: 
 }
 
 type Filter = 'all' | 'favourites' | 'recent'
-const view = { query: '', filter: 'all' as Filter, openMakers: null as Set<string> | null, chosenMaker: null as string | null, expandedMachineId: undefined as string | null | undefined, scrollTop: 0 }
+const view = { query: '', filter: 'all' as Filter, openMakers: null as Set<string> | null, chosenMaker: null as string | null, expandedMachineId: undefined as string | null | undefined, scrollTop: 0, revealed: 0 }
 const idleProgress = { done: 0, total: 0 }
 function useViewState<K extends keyof typeof view>(key: K, fallback: (typeof view)[K]) {
   const [value, update] = useState<(typeof view)[K]>(view[key] ?? fallback)
@@ -25,6 +25,19 @@ function useViewState<K extends keyof typeof view>(key: K, fallback: (typeof vie
     return value
   })
   return [value, set] as const
+}
+
+/** Scroll the nearest scrolling ancestor so `el` sits at its top ('start') or just inside it
+ *  ('nearest'). Unlike scrollIntoView this also works while the library page is covered by a
+ *  machine page (hidden), and it never scrolls the sheet's clipped wrappers. */
+function scrollWithin(el: Element | null | undefined, block: 'start' | 'nearest') {
+  const box = el?.parentElement?.closest('.mmakers, #libpanel')
+  if (!el || !box) return
+  const r = el.getBoundingClientRect()
+  const b = box.getBoundingClientRect()
+  if (block === 'start') box.scrollTop += r.top - b.top
+  else if (r.top < b.top) box.scrollTop += r.top - b.top
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom
 }
 
 /** Width (px) from which browsing by manufacturer shows makers and machines side by side. */
@@ -60,8 +73,8 @@ export interface MachinesTabProps {
   onSelectKit: (kitId: string) => void
   onToggleFavourite: (machineId: string) => void
   onDetails: (machineId: string) => void
-  /** Search text to start with (e.g. a manufacturer from machine details). */
-  initialQuery?: string
+  /** Show one maker (from machine details or the panel); the counter repeats a request for the same maker. */
+  reveal?: { maker: string; n: number } | null
 }
 
 const matches = (m: Machine, q: string) =>
@@ -69,7 +82,6 @@ const matches = (m: Machine, q: string) =>
 
 export function MachinesTab(p: MachinesTabProps) {
   const [query, setQuery] = useViewState('query', '')
-  useLayoutEffect(() => { if (p.initialQuery) { setQuery(p.initialQuery); setFilter('all') } }, [p.initialQuery])
   const [filter, setFilter] = useViewState('filter', 'all')
   const q = query.trim().toLowerCase()
   const activeMachineId = p.index.kits.find((k) => k.id === p.activeKitId)?.machineId ?? null
@@ -80,9 +92,26 @@ export function MachinesTab(p: MachinesTabProps) {
   const [root, wide] = useWiderThan(SPLIT_MIN)
   const split = wide && bundled
   const [chosenMaker, setChosenMaker] = useViewState('chosenMaker', activeMaker)
+  // A reveal request clears the search and filter and shows the maker: chosen in the split view,
+  // opened and scrolled to in the bundled list.
+  useLayoutEffect(() => {
+    const r = p.reveal
+    if (!r || r.n === view.revealed) return
+    view.revealed = r.n
+    setQuery('')
+    setFilter('all')
+    setChosenMaker(r.maker)
+    setOpenMakers((cur) => new Set([...(cur ?? []), r.maker]))
+    // Two frames: after the bundle has opened and after the saved scroll position is restored on mount.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      scrollWithin(root.current?.querySelector(`[data-maker="${CSS.escape(r.maker)}"]`), 'start')
+      const box = root.current?.closest('#libpanel')
+      if (box) view.scrollTop = box.scrollTop
+    }))
+  }, [p.reveal?.n])
   // Keep the chosen maker in view in its column (on open, and when it changes).
   useLayoutEffect(() => {
-    if (split) root.current?.querySelector('.mmaker[aria-current]')?.scrollIntoView({ block: 'nearest' })
+    if (split) scrollWithin(root.current?.querySelector('.mmaker[aria-current]'), 'nearest')
   }, [split, chosenMaker, root])
   const toggleMaker = (maker: string, el: HTMLElement | null) => {
     setOpenMakers((cur) => {
@@ -241,7 +270,7 @@ export function MachinesTab(p: MachinesTabProps) {
       ) : split ? splitView() : (
         groups.map((g) =>
           bundled ? (
-            <section key={g.maker} className={`mbundle${openMakers?.has(g.maker) ? ' mbundle--open' : ''}`}>
+            <section key={g.maker} data-maker={g.maker} className={`mbundle${openMakers?.has(g.maker) ? ' mbundle--open' : ''}`}>
               <button
                 type="button"
                 className="mbundle__head"
