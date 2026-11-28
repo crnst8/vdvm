@@ -32,6 +32,10 @@ export interface Machine {
   manufacturer: string
   model: string
   displayName: string
+  /**
+   * Year the machine was first released or produced, from sourced research (catalog/research/years.json). Absent when no reliable year was found.
+   */
+  year?: number
   aliases: string[]
   kind: 'drum-machine' | 'keyboard' | 'synth' | 'module' | 'sampler' | 'unknown'
   identityStatus: 'provisional' | 'verified' | 'unresolved'
@@ -196,6 +200,10 @@ export interface AssetRef {
 }
 
 export interface KitEntry {
+  shortLabel?: string
+  group?: 'main' | 'unsorted'
+  slotCount?: number
+  sampleCount?: number
   /**
    * Stable lowercase ASCII kebab-case identifier, assigned once.
    */
@@ -213,10 +221,6 @@ export interface KitEntry {
    * URL relative to the configured catalog base URL. No scheme, no leading slash, no `..` or `.` segments, no backslashes, no query or fragment.
    */
   url: string
-  shortLabel?: string
-  group?: 'main' | 'unsorted'
-  slotCount?: number
-  sampleCount?: number
   [k: string]: unknown
 }
 /**

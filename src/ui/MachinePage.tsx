@@ -1,7 +1,7 @@
 // Machine details, a page of the library sheet: kits, history, then ways to move to other
 // machines (same maker, neighbours in library order, surprise me).
 import type { CatalogIndex, Machine } from '../contract/types'
-import { kitChoices, kitsOf, sortMachines } from '../data/catalog'
+import { kitChoices, kitsOf, sortMachines, type MachineSort } from '../data/catalog'
 import { Art } from './Art'
 import { KitKeys } from './KitSheet'
 import { useArtwork } from './useArtwork'
@@ -16,6 +16,8 @@ const STATUS_TEXT: Record<string, string> = {
 export interface MachinePageProps {
   machine: Machine
   index: CatalogIndex
+  /** Library order; previous/next follow it. */
+  sort: MachineSort
   resolve: (rel: string) => string
   activeKitId: string | null
   loadingKitId: string | null
@@ -36,7 +38,7 @@ export function MachinePage(props: MachinePageProps) {
   const index = props.index
   const logoUrl = useArtwork(m.logo && !m.photo ? props.resolve(m.logo.url) : null, m.logo?.sha256 ?? null)
 
-  const ordered = sortMachines(index.machines)
+  const ordered = sortMachines(index.machines, props.sort)
   const at = ordered.findIndex((x) => x.id === m.id)
   const prev = ordered.length > 1 ? ordered[(at - 1 + ordered.length) % ordered.length] : null
   const next = ordered.length > 1 ? ordered[(at + 1) % ordered.length] : null
@@ -62,7 +64,7 @@ export function MachinePage(props: MachinePageProps) {
           {!m.photo && m.logo && logoUrl && <img className="machine__plate" src={logoUrl} alt="" width={m.logo.width} height={m.logo.height} />}
           <div className="machine__names">
             <p className="machine__name">{m.model}</p>
-            <p className="muted machine__maker">{m.manufacturer}</p>
+            <p className="muted machine__maker">{m.year ? `${m.manufacturer} · ${m.year}` : m.manufacturer}</p>
           </div>
           <button
             type="button"

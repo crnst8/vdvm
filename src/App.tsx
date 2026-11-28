@@ -719,8 +719,8 @@ export function App() {
   const cursorMachineId = (cursorKitId && catalog?.kitEntry(cursorKitId)?.machineId) ?? kit?.machineId ?? null
   const arrowFilter =
     userPrefs.arrowScope === 'favourites' && favourites.size > 0 ? (m: { id: string }) => favourites.has(m.id) : undefined
-  const prevMachine = catalog && cursorMachineId ? neighbourMachine(catalog.index, cursorMachineId, -1, arrowFilter) : null
-  const nextMachine = catalog && cursorMachineId ? neighbourMachine(catalog.index, cursorMachineId, 1, arrowFilter) : null
+  const prevMachine = catalog && cursorMachineId ? neighbourMachine(catalog.index, cursorMachineId, -1, arrowFilter, userPrefs.machineSort) : null
+  const nextMachine = catalog && cursorMachineId ? neighbourMachine(catalog.index, cursorMachineId, 1, arrowFilter, userPrefs.machineSort) : null
   const kitName = (e: { machineId: string; label: string }) => {
     const m = catalog?.machine(e.machineId)
     if (!m || m.displayName.includes(e.label)) return m?.displayName ?? e.label
@@ -730,7 +730,7 @@ export function App() {
     if (!catalog) return
     const fromKit = latestKitRequest.current ?? kit?.id
     const from = (fromKit && catalog.kitEntry(fromKit)?.machineId) ?? kit?.machineId
-    const target = from ? neighbourMachine(catalog.index, from, dir, arrowFilter) : null
+    const target = from ? neighbourMachine(catalog.index, from, dir, arrowFilter, userPrefs.machineSort) : null
     const k = target ? preferredKit(catalog.index, target.id, userPrefs.recents) : null
     if (k) {
       latestKitRequest.current = k.id
@@ -754,13 +754,13 @@ export function App() {
       const mid = catalog.kitEntry(snap.kitId!)?.machineId
       if (!mid) return
       for (const dir of [-1, 1] as const) {
-        const neighbour = neighbourMachine(catalog.index, mid, dir, arrowFilter)
+        const neighbour = neighbourMachine(catalog.index, mid, dir, arrowFilter, userPrefs.machineSort)
         const entry = neighbour && preferredKit(catalog.index, neighbour.id, userPrefs.recents)
         if (entry) void catalog.loadKit(entry.id).catch(() => {})
       }
     }, 1500)
     return () => window.clearTimeout(timer)
-  }, [catalog, snap.kitId, userPrefs.arrowScope, userPrefs.recents, favourites])
+  }, [catalog, snap.kitId, userPrefs.arrowScope, userPrefs.machineSort, userPrefs.recents, favourites])
   const switchKitRef = useRef(switchKit)
   switchKitRef.current = switchKit
   const selectLibraryKit = useCallback((id: string) => void switchKitRef.current(id), [])
@@ -1064,6 +1064,7 @@ export function App() {
           <MachinePage
             machine={m}
             index={catalog.index}
+            sort={userPrefs.machineSort}
             resolve={resolve}
             activeKitId={kit?.id ?? null}
             loadingKitId={loadingKitId}
@@ -1092,6 +1093,8 @@ export function App() {
                 savedKitIds,
                 arrowScope: userPrefs.arrowScope,
                 onArrowScope: prefs.setArrowScope,
+                sort: userPrefs.machineSort,
+                onSort: prefs.setMachineSort,
                 onSelectKit: selectLibraryKit,
                 onToggleFavourite: prefs.toggleFavourite,
                 onDetails: pushMachine,

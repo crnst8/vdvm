@@ -2,7 +2,7 @@
 // loading, libraries, saved patterns and preferences all live on the native
 // side; this module mirrors their state for the React app.
 import type { KitManifest, Pattern, Sample } from '../contract/types'
-import type { CatalogIO } from '../data/catalog'
+import type { CatalogIO, MachineSort } from '../data/catalog'
 import type { Draft } from '../data/patterns'
 import type { ArrowScope, LibraryTab, Prefs, PrefsApi } from '../data/prefs'
 import type { TransportSnapshot } from '../audio/transport'
@@ -317,7 +317,7 @@ const RECENTS_MAX = 8
 const toggleIn = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
 const pushRecent = (list: string[], id: string) => [id, ...list.filter((x) => x !== id)].slice(0, RECENTS_MAX)
 
-const DEFAULT_PREFS: Prefs = { favourites: [], recents: [], arrowScope: 'all', libraryTab: 'machines', outputDb: 0 }
+const DEFAULT_PREFS: Prefs = { favourites: [], recents: [], arrowScope: 'all', machineSort: 'maker', libraryTab: 'machines', outputDb: 0 }
 
 class NativePrefs implements PrefsApi {
   private prefs: Prefs = DEFAULT_PREFS
@@ -352,6 +352,7 @@ class NativePrefs implements PrefsApi {
     if (favourites.length !== this.prefs.favourites.length) this.update({ favourites })
   }
   setArrowScope = (arrowScope: ArrowScope) => this.update({ arrowScope })
+  setMachineSort = (machineSort: MachineSort) => this.update({ machineSort })
   setLibraryTab = (libraryTab: LibraryTab) => this.update({ libraryTab })
   setOutputDb = (outputDb: number) => this.update({ outputDb })
   resolve(machine: (id: string) => string, kit: (id: string) => string) {

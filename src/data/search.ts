@@ -42,6 +42,15 @@ function subsequence(q: string, s: string): number {
 export function scoreMachine(m: Machine, query: string): number {
   const cq = compact(query)
   if (!cq) return 0
+  // A release year ("1983") or a decade ("1980s", "80s", "'80s") lists the machines of that time.
+  if (m.year) {
+    if (cq === String(m.year)) return 950
+    const decade = query.trim().toLowerCase().match(/^'?(\d{2})?(\d)0'?s$/)
+    if (decade) {
+      const century = decade[1] ?? (Number(decade[2]) >= 3 ? '19' : '20')
+      if (Number(`${century}${decade[2]}0`) === Math.floor(m.year / 10) * 10) return 650
+    }
+  }
   const model = compact(m.model)
   const name = compact(m.displayName)
   const aliases = m.aliases.map(compact)

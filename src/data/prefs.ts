@@ -1,7 +1,8 @@
-// Per-device preferences: favourite machines, recent kits, kit-arrow scope, the
+// Per-device preferences: favourite machines, recent kits, kit-arrow scope, library order, the
 // last library tab and the output volume. Stored in IndexedDB (meta store); the app keeps working
 // in memory when storage is unavailable.
 import { dbGet, dbPut, STORES } from './db'
+import type { MachineSort } from './catalog'
 
 /** 'offline' is the browser's offline-kit tab; 'sources' is the plugin's libraries tab. */
 export type LibraryTab = 'machines' | 'patterns' | 'sounds' | 'offline' | 'sources'
@@ -12,6 +13,8 @@ export interface Prefs {
   /** Kit IDs, most recent first. */
   recents: string[]
   arrowScope: ArrowScope
+  /** Library order, also followed by the machine arrows and machine details. */
+  machineSort: MachineSort
   libraryTab: LibraryTab
   /** Listener output gain in dB; 0 is the default level. Not saved with patterns. */
   outputDb: number
@@ -19,7 +22,7 @@ export interface Prefs {
 
 export const RECENTS_MAX = 8
 const KEY = 'prefs'
-const DEFAULTS: Prefs = { favourites: [], recents: [], arrowScope: 'all', libraryTab: 'machines', outputDb: 0 }
+const DEFAULTS: Prefs = { favourites: [], recents: [], arrowScope: 'all', machineSort: 'maker', libraryTab: 'machines', outputDb: 0 }
 
 export function toggleIn(list: string[], id: string) {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
@@ -38,6 +41,7 @@ export interface PrefsApi {
   addRecent(kitId: string): void
   addFavourites(ids: string[]): void
   setArrowScope(scope: ArrowScope): void
+  setMachineSort(sort: MachineSort): void
   setLibraryTab(tab: LibraryTab): void
   setOutputDb(db: number): void
   resolve(machine: (id: string) => string, kit: (id: string) => string): void
@@ -83,6 +87,7 @@ class PrefsStore implements PrefsApi {
     if (favourites.length !== this.prefs.favourites.length) this.update({ favourites })
   }
   setArrowScope = (arrowScope: ArrowScope) => this.update({ arrowScope })
+  setMachineSort = (machineSort: MachineSort) => this.update({ machineSort })
   setLibraryTab = (libraryTab: LibraryTab) => this.update({ libraryTab })
   setOutputDb = (outputDb: number) => this.update({ outputDb })
   /** Rewrite stored IDs through catalog redirects. */

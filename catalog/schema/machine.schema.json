@@ -31,6 +31,12 @@
       "type": "string",
       "minLength": 1
     },
+    "year": {
+      "description": "Year the machine was first released or produced, from sourced research (catalog/research/years.json). Absent when no reliable year was found.",
+      "type": "integer",
+      "minimum": 1900,
+      "maximum": 2100
+    },
     "aliases": {
       "type": "array",
       "items": {

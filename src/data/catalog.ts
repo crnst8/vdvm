@@ -14,24 +14,38 @@ export class CatalogError extends Error {}
 
 const machineCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-/** Display order for machines: manufacturer then model, natural numeric order. Used by the library and kit arrows. */
-export function sortMachines(machines: Machine[]): Machine[] {
+/** Library order: by manufacturer (then model), or by release year (then manufacturer and model). */
+export type MachineSort = 'maker' | 'year'
+
+const byMaker = (a: Machine, b: Machine) =>
+  machineCollator.compare(a.manufacturer, b.manufacturer) || machineCollator.compare(a.model, b.model) || (a.id < b.id ? -1 : 1)
+
+/**
+ * Display order for machines, natural numeric order. Used by the library, kit arrows and machine
+ * details. By year, machines without a year come last.
+ */
+export function sortMachines(machines: Machine[], by: MachineSort = 'maker'): Machine[] {
   // Manufacturer first, then model: comparing "maker model" strings would interleave makers that share a prefix.
-  return [...machines].sort(
-    (a, b) => machineCollator.compare(a.manufacturer, b.manufacturer) || machineCollator.compare(a.model, b.model) || (a.id < b.id ? -1 : 1),
-  )
+  if (by === 'year') return [...machines].sort((a, b) => (a.year ?? Infinity) - (b.year ?? Infinity) || byMaker(a, b))
+  return [...machines].sort(byMaker)
+}
+
+/** The library group a machine falls in: its manufacturer, or its decade ("1980s"; "Year unknown" without a year). */
+export function machineGroup(m: Machine, by: MachineSort): string {
+  if (by === 'maker') return m.manufacturer
+  return m.year ? `${Math.floor(m.year / 10) * 10}s` : 'Year unknown'
 }
 
 /** Every kit in library order: machines sorted, then each machine's kits in index order. */
-export function kitOrder(index: CatalogIndex): KitEntry[] {
-  return sortMachines(index.machines).flatMap((m) => kitsOf(index, m.id))
+export function kitOrder(index: CatalogIndex, by: MachineSort = 'maker'): KitEntry[] {
+  return sortMachines(index.machines, by).flatMap((m) => kitsOf(index, m.id))
 }
 
 /** A machine's kits in index order. */
-const byMachine = new WeakMap<CatalogIndex, Map<string, KitEntry[]>>()
+const kitsByMachine = new WeakMap<CatalogIndex, Map<string, KitEntry[]>>()
 const emptyKits: KitEntry[] = []
 export function kitsOf(index: CatalogIndex, machineId: string): KitEntry[] {
-  let map = byMachine.get(index)
+  let map = kitsByMachine.get(index)
   if (!map) {
     map = new Map()
     for (const k of index.kits) {
@@ -39,7 +53,7 @@ export function kitsOf(index: CatalogIndex, machineId: string): KitEntry[] {
       list.push(k)
       map.set(k.machineId, list)
     }
-    byMachine.set(index, map)
+    kitsByMachine.set(index, map)
   }
   return map.get(machineId) ?? emptyKits
 }
@@ -62,8 +76,9 @@ export function neighbourMachine(
   fromMachineId: string,
   dir: -1 | 1,
   include?: (m: Machine) => boolean,
+  by: MachineSort = 'maker',
 ): Machine | null {
-  const order = sortMachines(index.machines).filter((m) => kitsOf(index, m.id).length > 0)
+  const order = sortMachines(index.machines, by).filter((m) => kitsOf(index, m.id).length > 0)
   const n = order.length
   const ok = include ?? (() => true)
   const from = order.findIndex((m) => m.id === fromMachineId)

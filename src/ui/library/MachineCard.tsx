@@ -53,6 +53,7 @@ export const MachineCard = memo(function MachineCard(p: MachineCardProps) {
           <span className="mcard__name">{m.model}</span>
           <span className="mcard__maker">
             {m.manufacturer}
+            {m.year ? ` · ${m.year}` : ''}
             {p.savedOffline ? ' · offline' : ''}
           </span>
           {m.history && <span className="mcard__blurb">{firstSentence(m.history.text)}</span>}

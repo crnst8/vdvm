@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CatalogIndex, Machine } from '../../contract/types'
-import { kitChoices, kitsOf, preferredKit, sortMachines } from '../../data/catalog'
+import { kitChoices, kitsOf, machineGroup, preferredKit, sortMachines, type MachineSort } from '../../data/catalog'
 import type { ArrowScope } from '../../data/prefs'
 import { MachineCard } from './MachineCard'
 import { ChevronIcon } from '../icons'
@@ -70,6 +70,9 @@ export interface MachinesTabProps {
   savedKitIds: Set<string>
   arrowScope: ArrowScope
   onArrowScope: (s: ArrowScope) => void
+  /** Library order: grouped by manufacturer, or by decade in release-year order. */
+  sort: MachineSort
+  onSort: (s: MachineSort) => void
   onSelectKit: (kitId: string) => void
   onToggleFavourite: (machineId: string) => void
   onDetails: (machineId: string) => void
@@ -78,20 +81,32 @@ export interface MachinesTabProps {
 }
 
 const matches = (m: Machine, q: string) =>
-  !q || [m.displayName, m.manufacturer, m.model, ...m.aliases].some((s) => s.toLowerCase().includes(q))
+  !q || [m.displayName, m.manufacturer, m.model, ...m.aliases, ...(m.year ? [String(m.year), machineGroup(m, 'year')] : [])].some((s) => s.toLowerCase().includes(q))
 
 export function MachinesTab(p: MachinesTabProps) {
   const [query, setQuery] = useViewState('query', '')
   const [filter, setFilter] = useViewState('filter', 'all')
   const q = query.trim().toLowerCase()
   const activeMachineId = p.index.kits.find((k) => k.id === p.activeKitId)?.machineId ?? null
-  const activeMaker = p.index.machines.find((m) => m.id === activeMachineId)?.manufacturer ?? null
-  // Browsing all machines shows manufacturers as bundles; the playing machine's maker starts open.
+  const activeMachine = p.index.machines.find((m) => m.id === activeMachineId) ?? null
+  // The group (manufacturer, or decade when sorted by year) of the playing machine.
+  const activeMaker = activeMachine ? machineGroup(activeMachine, p.sort) : null
+  // Browsing all machines shows groups as bundles; the playing machine's group starts open.
   const bundled = filter === 'all' && !q
   const [openMakers, setOpenMakers] = useViewState('openMakers', new Set(activeMaker ? [activeMaker] : []))
   const [root, wide] = useWiderThan(SPLIT_MIN)
   const split = wide && bundled
   const [chosenMaker, setChosenMaker] = useViewState('chosenMaker', activeMaker)
+  // Switching order opens and chooses the playing machine's group in the new grouping.
+  const chooseSort = (sort: MachineSort) => {
+    if (sort === p.sort) return
+    const group = activeMachine ? machineGroup(activeMachine, sort) : null
+    if (group) {
+      setChosenMaker(group)
+      setOpenMakers((cur) => new Set([...(cur ?? []), group]))
+    }
+    p.onSort(sort)
+  }
   // A reveal request clears the search and filter and shows the maker: chosen in the split view,
   // opened and scrolled to in the bundled list.
   useLayoutEffect(() => {
@@ -100,6 +115,7 @@ export function MachinesTab(p: MachinesTabProps) {
     view.revealed = r.n
     setQuery('')
     setFilter('all')
+    p.onSort('maker')
     setChosenMaker(r.maker)
     setOpenMakers((cur) => new Set([...(cur ?? []), r.maker]))
     // Two frames: after the bundle has opened and after the saved scroll position is restored on mount.
@@ -136,17 +152,21 @@ export function MachinesTab(p: MachinesTabProps) {
 
   const shown = useMemo(() => {
     if (filter === 'recent') return recentMachines.filter((m) => matches(m, q))
-    const all = sortMachines(p.index.machines).filter((m) => matches(m, q))
+    const all = sortMachines(p.index.machines, p.sort).filter((m) => matches(m, q))
     return filter === 'favourites' ? all.filter((m) => p.favourites.has(m.id)) : all
-  }, [filter, q, p.index, p.favourites, recentMachines])
+  }, [filter, q, p.index, p.favourites, p.sort, recentMachines])
 
-  // Group by manufacturer, keeping display order (recent view stays ungrouped: order is the point).
+  // Group by manufacturer or decade, keeping display order (recent view stays ungrouped: order is the point).
+  const byYear = p.sort === 'year' && filter !== 'recent'
   const groups = useMemo(() => {
     if (filter === 'recent') return [{ maker: '', machines: shown }]
-    const byMaker = new Map<string, Machine[]>()
-    for (const m of shown) byMaker.set(m.manufacturer, [...(byMaker.get(m.manufacturer) ?? []), m])
-    return [...byMaker].map(([maker, machines]) => ({ maker, machines }))
-  }, [shown, filter])
+    const byGroup = new Map<string, Machine[]>()
+    for (const m of shown) {
+      const g = machineGroup(m, p.sort)
+      byGroup.set(g, [...(byGroup.get(g) ?? []), m])
+    }
+    return [...byGroup].map(([maker, machines]) => ({ maker, machines }))
+  }, [shown, filter, p.sort])
 
   const [expandedMachineId, setExpandedMachineId] = useViewState('expandedMachineId', activeMachineId && kitsOf(p.index, activeMachineId).length > 1 ? activeMachineId : null)
   const toggleKits = useCallback((id: string) => setExpandedMachineId(cur => cur === id ? null : id), [])
@@ -173,7 +193,7 @@ export function MachinesTab(p: MachinesTabProps) {
       progress={kitsOf(p.index, m.id).some(k => k.id === p.loadingKitId) ? p.progress : idleProgress}
       favourite={p.favourites.has(m.id)}
       savedOffline={p.index.kits.some((k) => k.machineId === m.id && p.savedKitIds.has(k.id))}
-      showLogo={filter === 'recent'}
+      showLogo={filter === 'recent' || byYear}
       preferredKitId={preferred.get(m.id) ?? null}
       resolve={p.resolve}
       onSelectKit={p.onSelectKit}
@@ -185,7 +205,7 @@ export function MachinesTab(p: MachinesTabProps) {
 
   // Wide: makers on the left, the chosen maker's machines on the right; arrows move between makers.
   const splitView = () => {
-    const current = groups.find((g) => g.maker === chosenMaker) ?? groups[0]
+    const current = groups.find((g) => g.maker === chosenMaker) ?? groups.find((g) => g.maker === activeMaker) ?? groups[0]
     const choose = (i: number) => {
       const g = groups[(i + groups.length) % groups.length]
       setChosenMaker(g.maker)
@@ -193,7 +213,7 @@ export function MachinesTab(p: MachinesTabProps) {
     }
     return (
       <div className="mtab__split">
-        <nav className="mmakers" aria-label="Manufacturers">
+        <nav className="mmakers" aria-label={byYear ? 'Decades' : 'Manufacturers'}>
           {groups.map((g, i) => (
             <button
               key={g.maker}
@@ -208,8 +228,10 @@ export function MachinesTab(p: MachinesTabProps) {
                 choose(i + (e.key === 'ArrowDown' ? 1 : -1))
               }}
             >
-              <GroupLogo machines={g.machines} resolve={p.resolve} />
-              <span className="mmaker__name">{g.maker}</span>
+              {byYear ? <span className="mmaker__era">{g.maker}</span> : <>
+                <GroupLogo machines={g.machines} resolve={p.resolve} />
+                <span className="mmaker__name">{g.maker}</span>
+              </>}
               {g.maker === activeMaker && <span className="led led--on" aria-label="Playing" />}
               {g.machines.some((m) => p.favourites.has(m.id)) && <span className="mbundle__star" aria-label="Has favourites">★</span>}
               <span className="mbundle__count">{g.machines.length}</span>
@@ -226,15 +248,24 @@ export function MachinesTab(p: MachinesTabProps) {
   return (
     <div ref={root} className={`mtab${split ? ' mtab--split' : ''}`}>
       <div className="mtab__tools">
-        <input
-          className="lib__search"
-          type="search"
-          name="machine-search"
-          placeholder={`Search ${p.index.machines.length} machines`}
-          aria-label="Search machines"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="mtab__find">
+          <input
+            className="lib__search"
+            type="search"
+            name="machine-search"
+            placeholder={`Search ${p.index.machines.length} machines`}
+            aria-label="Search machines"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="chips mtab__sort" role="group" aria-label="Order">
+            {(['maker', 'year'] as const).map((s) => (
+              <button key={s} type="button" className="chip" aria-pressed={p.sort === s} disabled={filter === 'recent'} onClick={() => chooseSort(s)}>
+                {s === 'maker' ? 'Maker' : 'Year'}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="chips" role="group" aria-label="Show">
           {(['all', 'favourites', 'recent'] as const).map((f) => (
             <button key={f} type="button" className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -277,7 +308,7 @@ export function MachinesTab(p: MachinesTabProps) {
                 aria-expanded={openMakers?.has(g.maker)}
                 onClick={(e) => toggleMaker(g.maker, e.currentTarget.parentElement)}
               >
-                <GroupLogo machines={g.machines} resolve={p.resolve} />
+                {!byYear && <GroupLogo machines={g.machines} resolve={p.resolve} />}
                 <span className="mbundle__name">{g.maker}</span>
                 <span className="mbundle__meta">
                   {g.maker === activeMaker && <span className="led led--on" aria-label="Playing" />}
@@ -292,7 +323,7 @@ export function MachinesTab(p: MachinesTabProps) {
             <section key={g.maker || 'recent'} className="mgroup" aria-label={g.maker || 'Recent'}>
               {g.maker && (
                 <h4 className="mgroup__head">
-                  <GroupLogo machines={g.machines} resolve={p.resolve} />
+                  {!byYear && <GroupLogo machines={g.machines} resolve={p.resolve} />}
                   <span className="mgroup__maker">{g.maker}</span> <span className="mgroup__count">{g.machines.length}</span>
                 </h4>
               )}

@@ -57,3 +57,20 @@ describe('machine search', () => {
     expect(completionFor('tr909', searchMachines(index, 'tr909', none)[0])).toBeNull()
   })
 })
+
+describe('machine search by year', () => {
+  const dated = [
+    { ...machine('roland-tr-808', 'Roland', 'TR-808'), year: 1980 },
+    { ...machine('roland-tr-909', 'Roland', 'TR-909'), year: 1983 },
+    { ...machine('roland-mc-303', 'Roland', 'MC-303'), year: 1996 },
+    machine('roland-arr', 'Roland', 'ARR'),
+  ]
+  it('matches an exact year above a decade, and decades in any common spelling', () => {
+    expect(scoreMachine(dated[1], '1983')).toBeGreaterThan(scoreMachine(dated[0], '1980s'))
+    for (const q of ['1980s', '80s', "'80s", "80's"]) {
+      expect(dated.filter((m) => scoreMachine(m, q) > 0).map((m) => m.id)).toEqual(['roland-tr-808', 'roland-tr-909'])
+    }
+    expect(scoreMachine(dated[2], '90s')).toBeGreaterThan(0)
+    expect(scoreMachine(dated[3], '1980s')).toBe(0)
+  })
+})

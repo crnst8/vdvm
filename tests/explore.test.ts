@@ -4,7 +4,7 @@ import { addTap, emptyTaps } from '../src/state/tapTempo'
 import { clampBpm } from '../src/state/pattern'
 import { neighbourMachine, kitOrder, preferredKit, shortKitLabels, kitChoices, kitsOf } from '../src/data/catalog'
 import { pushRecent, toggleIn, RECENTS_MAX } from '../src/data/prefs'
-import type { CatalogIndex } from '../src/contract/types'
+import type { CatalogIndex, Machine } from '../src/contract/types'
 
 describe('tap tempo', () => {
   const tap = (times: number[]) => {
@@ -107,5 +107,21 @@ describe('kit display contract', () => {
     const labels = kitChoices({...m, manufacturer:'Roland', model:'MC-303',displayName:'Roland MC-303'}, kits).map(k => k.label)
     expect(new Set(labels).size).toBe(9)
     expect(labels.join()).not.toContain('one-shots')
+  })
+})
+
+describe('library order by release year', () => {
+  it('sorts by year, then maker and model, with undated machines last', async () => {
+    const { sortMachines, machineGroup } = await import('../src/data/catalog')
+    const mk = (id: string, manufacturer: string, model: string, year?: number) =>
+      ({ id, manufacturer, model, displayName: `${manufacturer} ${model}`, aliases: [], kind: 'drum-machine', identityStatus: 'verified', logo: null, photo: null, history: null, ...(year ? { year } : {}) }) as Machine
+    const ms = [mk('x', 'Roland', 'ARR'), mk('b', 'Roland', 'TR-909', 1983), mk('a', 'Linn', 'LM-1', 1980), mk('c', 'Oberheim', 'DMX', 1980)]
+    expect(sortMachines(ms, 'year').map((m) => m.id)).toEqual(['a', 'c', 'b', 'x'])
+    expect(sortMachines(ms).map((m) => m.id)).toEqual(['a', 'c', 'x', 'b'])
+    expect(ms.map((m) => machineGroup(m, 'year'))).toEqual(['Year unknown', '1980s', '1980s', '1980s'])
+    expect(machineGroup(ms[1], 'maker')).toBe('Roland')
+    const index = { machines: ms, kits: ms.map((m) => ({ id: `${m.id}-k`, machineId: m.id, label: 'Main', revision: 'r', url: 'u' })) } as unknown as CatalogIndex
+    expect(neighbourMachine(index, 'c', 1, undefined, 'year')!.id).toBe('b')
+    expect(neighbourMachine(index, 'c', 1)!.id).toBe('x')
   })
 })

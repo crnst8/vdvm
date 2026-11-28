@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.2 - 2026-11-28
+
+- The library can be ordered by release year. A Maker / Year switch beside the machine search groups machines by decade, oldest first; the machine arrows and the Browse keys in machine details follow the same order. Machine cards and details show the year.
+- Search finds machines by year ("1983") or decade ("80s", "1980s").
+- Release years for 147 machines, each from a cited source: the maker's own history where one exists (Roland's timeline and support pages), otherwise reviews of the time, Vintage Synth Explorer and similar references. Machines without a reliable year are listed last.
+- New machines: Denon CRB-90, Dr. Böhm S-78, Drumfire DF-500, EKO Music Box 12 and Ritmo 20, ELKA X1000, Emu E-Drum, Planet Phatt, Proteus/1, Proteus/3, SP-1200 and XL-7, with Denon, Böhm, Drumfire, EKO and ELKA plates and machine images. More recordings for the Emu Drumulator, SP-12 and Jomox XBase 888.
+- Unsorted kits from two different source collections of one machine are lettered (Unsorted A1, B1) instead of numbered twice.
+
 ## 1.3.1 - 2026-11-27
 
 - Library and machine details are one sheet. Tapping the maker plate opens the machine's page with a Back key to the library, which shows that maker; machine pages opened from the library or from other machines go back the same way. On touch screens a drag from the left edge of a machine page also goes back.
